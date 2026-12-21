@@ -46,8 +46,12 @@ func (e *Refusal) Error() string {
 	if e.Subject != "" {
 		message += " for " + e.Subject
 	}
-	if e.Kind == RefusalConflicting && e.Subject == legacyCatalogSubject {
-		message += ". Move ~/.haligward/catalog.toml to ~/.curator/catalog.toml and remove the legacy file."
+	if e.Kind == RefusalConflicting && (e.Subject == legacyCatalogSubject || e.Subject == legacyConfigSubject) {
+		name := filepath.Base(e.File)
+		if name == "" || name == "." {
+			name = CatalogFile
+		}
+		message += fmt.Sprintf(". Move ~/.haligward/%s to ~/.curator/%s and remove the legacy file.", name, name)
 	}
 	return message
 }

@@ -6,23 +6,24 @@ whose `tools/board-cli` swapped its whole spawn plane onto this module.
 
 ## What you depend on
 
-One Go module, one path, one tag:
+One Go module, one path, tagged from the renamed `curator-runtime-go` repository:
 
 ```
-github.com/relux-works/curator-runtime-go v0.5.27
+github.com/relux-works/curator-runtime-go
 ```
 
-The current published version at the landing base is `v0.5.27`; it includes the semantic context
-descriptor API. The Curator Launch Context Bridge Contract v1.1.0 is proposed
-for `v0.5.28` after review and release; a feature branch is not a dependency
-version.
+Historical tags up through `v0.5.27` predate the repository rename and declare
+an earlier module path in `go.mod`; preserve those historical tags as-is and
+pin the next release tag cut from renamed `main` (for example `v0.6.0+`) or an
+explicit commit revision on `main` whose `go.mod` declares
+`github.com/relux-works/curator-runtime-go`.
 
 There is no `replace` on trunk and there must not be one: a committed
 sibling-path `replace` is a path that exists on exactly one machine, and CI is
 not that machine.
 
 ```bash
-go get github.com/relux-works/curator-runtime-go@v0.5.27
+go get github.com/relux-works/curator-runtime-go@main
 ```
 
 **Nothing else.** This repository went PUBLIC on 2026-08-23, so the fetch goes

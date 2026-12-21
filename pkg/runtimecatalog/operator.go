@@ -12,6 +12,9 @@ import (
 const (
 	maxCatalogBytes      = 1 << 20
 	legacyCatalogSubject = "legacy_haligward_catalog_present"
+	legacyConfigSubject  = "legacy_haligward_config_present"
+	legacyRuntimesFile   = "runtimes.toml"
+	legacyEnginesFile    = "engines.toml"
 )
 
 // ResolveOperatorConfigDir uses only the launch environment's effective HOME.
@@ -24,22 +27,34 @@ func ResolveOperatorConfigDir(env []string) (dir string, home string, ok bool) {
 	return filepath.Join(home, ".curator"), home, true
 }
 
-// CheckNoLegacyCatalog refuses any legacy directory entry, including a broken
-// symlink. Its target and contents are never read.
+// CheckNoLegacyCatalog refuses any legacy directory entry under ~/.haligward/
+// (catalog.toml, runtimes.toml, engines.toml), including a broken symlink.
+// Their targets and contents are never read.
 func CheckNoLegacyCatalog(env []string) error {
 	_, home, ok := ResolveOperatorConfigDir(env)
 	if !ok {
 		return nil
 	}
-	_, err := os.Lstat(filepath.Join(home, ".haligward", CatalogFile))
-	switch {
-	case err == nil:
-		return refuse(RefusalConflicting, CatalogFile, legacyCatalogSubject)
-	case os.IsNotExist(err):
-		return nil
-	default:
-		return refuse(RefusalReadFailed, CatalogFile, "")
+	checks := []struct {
+		file    string
+		subject string
+	}{
+		{file: CatalogFile, subject: legacyCatalogSubject},
+		{file: legacyRuntimesFile, subject: legacyConfigSubject},
+		{file: legacyEnginesFile, subject: legacyConfigSubject},
 	}
+	for _, c := range checks {
+		_, err := os.Lstat(filepath.Join(home, ".haligward", c.file))
+		switch {
+		case err == nil:
+			return refuse(RefusalConflicting, c.file, c.subject)
+		case os.IsNotExist(err):
+			continue
+		default:
+			return refuse(RefusalReadFailed, c.file, "")
+		}
+	}
+	return nil
 }
 
 // LoadOperatorModelCatalog checks migration even when no new catalog exists.

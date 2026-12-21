@@ -588,6 +588,29 @@ func TestCheckNoLegacyCatalog(t *testing.T) {
 			}
 		})
 	}
+	// P1-6: runtimes.toml and engines.toml under ~/.haligward must also be refused before launch compilation.
+	for _, file := range []string{"runtimes.toml", "engines.toml"} {
+		t.Run("legacy_"+file, func(t *testing.T) {
+			home := t.TempDir()
+			env := []string{"HOME=" + home}
+			dir := filepath.Join(home, ".haligward")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("dangling", filepath.Join(dir, file)); err != nil {
+				t.Fatal(err)
+			}
+			_, loadErr := runtimecatalog.LoadOperatorModelCatalog(env)
+			for _, err := range []error{runtimecatalog.CheckNoLegacyCatalog(env), loadErr} {
+				var r *runtimecatalog.Refusal
+				if !errors.As(err, &r) || r.Kind != runtimecatalog.RefusalConflicting || r.File != file ||
+					r.Subject != "legacy_haligward_config_present" || !strings.Contains(err.Error(), "~/.haligward/"+file) ||
+					!strings.Contains(err.Error(), "~/.curator/"+file) || strings.Contains(err.Error(), home) {
+					t.Fatalf("legacy %s refusal = %v", file, err)
+				}
+			}
+		})
+	}
 }
 
 func TestCatalogContextWindowBounds(t *testing.T) {
