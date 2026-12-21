@@ -47,7 +47,7 @@ func (e *Refusal) Error() string {
 		message += " for " + e.Subject
 	}
 	if e.Kind == RefusalConflicting && e.Subject == legacyCatalogSubject {
-		message += ". Move ~/.curator/catalog.toml to ~/.haligward/catalog.toml and remove the legacy file."
+		message += ". Move ~/.haligward/catalog.toml to ~/.curator/catalog.toml and remove the legacy file."
 	}
 	return message
 }

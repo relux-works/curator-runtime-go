@@ -1,8 +1,8 @@
 package alibaba
 
 import (
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/benchdata"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/benchdata"
 )
 
 // Model facts are declared once in benchdata; this adapter adds runtime types.

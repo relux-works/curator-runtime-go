@@ -1,4 +1,4 @@
-module github.com/relux-works/haligward-pantheon
+module github.com/relux-works/curator-runtime-go
 
 go 1.25.5
 

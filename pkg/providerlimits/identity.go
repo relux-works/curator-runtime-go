@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/provideridentity"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/internal/provideridentity"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // A provider home is a HARNESS configuration home, and the harness declares it.

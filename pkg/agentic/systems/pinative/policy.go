@@ -3,8 +3,8 @@ package pinative
 import (
 	"fmt"
 
-	"github.com/relux-works/haligward-pantheon/internal/nativeargs"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/internal/nativeargs"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // verifiedReleases is this environment's rows of the versioned

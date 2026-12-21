@@ -1,6 +1,6 @@
 package muse
 
-import "github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+import "github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 
 // MuseHarnessID is the canonical Curator harness identifier for Muse CLI.
 const MuseHarnessID harnessapi.ID = "muse"

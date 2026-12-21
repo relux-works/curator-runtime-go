@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/parity"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/parity"
 )
 
 // childEnvFor drives the production call site — a real registry, BuildPlan —

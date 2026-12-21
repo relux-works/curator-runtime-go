@@ -3,9 +3,9 @@ package mlx_test
 import (
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine/engines/mlx"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine/engines/mlx"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
 )
 
 func TestPluginDeclaresTheStableMLXIdentity(t *testing.T) {

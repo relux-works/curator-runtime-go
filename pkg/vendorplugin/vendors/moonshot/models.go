@@ -1,8 +1,8 @@
 package moonshot
 
 import (
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 const moonshotCatalogSource = "MoonshotAI Kimi Code CLI 2.8.1 config.toml (managed:kimi-code) & https://www.kimi.com/code/docs/en/ (checked 2026-11-26)"

@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // ErrCatalogRequired distinguishes a missing selected catalog from other

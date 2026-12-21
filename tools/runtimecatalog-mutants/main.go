@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
 )
 
 type replacement struct {

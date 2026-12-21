@@ -2,8 +2,8 @@ package agentic_test
 
 import (
 	"errors"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
 	"testing"
 )
 

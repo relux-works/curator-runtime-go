@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
 )
 
 func goodValue(fact inferenceengine.Fact) string {

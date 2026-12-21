@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/localruntime"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/localruntime"
 )
 
 // admitCases is every reachable (BrokerState, BrokerSource) pair (the frozen

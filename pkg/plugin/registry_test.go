@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
 )
 
 type declaredPlugin struct {

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 )
 
 func code(err error) string {

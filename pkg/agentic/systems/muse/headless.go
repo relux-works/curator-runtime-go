@@ -3,8 +3,8 @@ package muse
 import (
 	"errors"
 
-	"github.com/relux-works/haligward-pantheon/internal/nativeargs"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/internal/nativeargs"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // ErrMuseHeadlessApproval refuses a headless plan without the fixed bypass

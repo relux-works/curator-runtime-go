@@ -10,17 +10,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	agySystem "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	claudeSystem "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	codexSystem "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	geminiSystem "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/gemini"
-	museSystem "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/muse"
-	pinativeSystem "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/pinative"
-	"github.com/relux-works/haligward-pantheon/pkg/runtimecatalog"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/anthropic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/openai"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	agySystem "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	claudeSystem "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	codexSystem "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	geminiSystem "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/gemini"
+	museSystem "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/muse"
+	pinativeSystem "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/pinative"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/anthropic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/openai"
 )
 
 // validCatalog adds one OpenAI model with an alias, extends a module model with
@@ -517,9 +517,9 @@ func indexIn(values []string, word string) int {
 
 func TestOperatorConfigUsesOnlyEffectiveHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home ")
-	env := []string{"HOME=" + t.TempDir(), "HALIGWARD_HOME=" + t.TempDir(), "HOME=" + home}
+	env := []string{"HOME=" + t.TempDir(), "CURATOR_HOME=" + t.TempDir(), "HALIGWARD_HOME=" + t.TempDir(), "HOME=" + home}
 	dir, gotHome, ok := runtimecatalog.ResolveOperatorConfigDir(env)
-	if !ok || gotHome != home || dir != filepath.Join(home, ".haligward") {
+	if !ok || gotHome != home || dir != filepath.Join(home, ".curator") {
 		t.Fatalf("directory %q, HOME %q, ok %v", dir, gotHome, ok)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -531,7 +531,7 @@ func TestOperatorConfigUsesOnlyEffectiveHome(t *testing.T) {
 	if got, err := runtimecatalog.LoadOperatorModelCatalog(env); err != nil || len(got.Vendors) != 1 {
 		t.Fatalf("effective catalog = %+v, %v", got, err)
 	}
-	for _, empty := range [][]string{nil, {"HALIGWARD_HOME=" + dir}, append(env, "HOME=")} {
+	for _, empty := range [][]string{nil, {"CURATOR_HOME=" + dir}, {"HALIGWARD_HOME=" + dir}, append(env, "HOME=")} {
 		if dir, home, ok := runtimecatalog.ResolveOperatorConfigDir(empty); ok || dir != "" || home != "" {
 			t.Fatalf("unexpected directory %q / %q", dir, home)
 		}
@@ -546,7 +546,7 @@ func TestCheckNoLegacyCatalog(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			home := t.TempDir()
 			env := []string{"HOME=" + home}
-			dir := filepath.Join(home, ".curator")
+			dir := filepath.Join(home, ".haligward")
 			if err := runtimecatalog.CheckNoLegacyCatalog(env); err != nil {
 				t.Fatal(err)
 			}
@@ -581,8 +581,8 @@ func TestCheckNoLegacyCatalog(t *testing.T) {
 			for _, err := range []error{runtimecatalog.CheckNoLegacyCatalog(env), loadErr} {
 				var r *runtimecatalog.Refusal
 				if !errors.As(err, &r) || r.Kind != runtimecatalog.RefusalConflicting || r.File != runtimecatalog.CatalogFile ||
-					r.Subject != "legacy_curator_catalog_present" || !strings.Contains(err.Error(), "~/.curator/catalog.toml") ||
-					!strings.Contains(err.Error(), "~/.haligward/catalog.toml") || strings.Contains(err.Error(), home) {
+					r.Subject != "legacy_haligward_catalog_present" || !strings.Contains(err.Error(), "~/.haligward/catalog.toml") ||
+					!strings.Contains(err.Error(), "~/.curator/catalog.toml") || strings.Contains(err.Error(), home) {
 					t.Fatalf("legacy refusal = %v", err)
 				}
 			}

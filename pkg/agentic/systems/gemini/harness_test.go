@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 )
 
 func contextFor(t *testing.T, scope harnessapi.Scope) harnessapi.Context {

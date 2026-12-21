@@ -2,8 +2,8 @@ package claude
 
 import (
 	"encoding/json"
-	"github.com/relux-works/haligward-pantheon/internal/timezones"
-	"github.com/relux-works/haligward-pantheon/pkg/providerquota"
+	"github.com/relux-works/curator-runtime-go/internal/timezones"
+	"github.com/relux-works/curator-runtime-go/pkg/providerquota"
 	"regexp"
 	"strconv"
 	"strings"

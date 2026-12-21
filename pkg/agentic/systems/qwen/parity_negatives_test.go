@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/paritycase"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/parity"
+	"github.com/relux-works/curator-runtime-go/internal/paritycase"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/parity"
 )
 
 // QWEN IS THE FIXTURE THE BYSTANDER KEYS WERE SEEDED FOR.

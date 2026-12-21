@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/relux-works/haligward-pantheon/internal/ident"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/internal/ident"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
 )
 
 const (

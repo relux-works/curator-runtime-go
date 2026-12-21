@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // THE ALIAS DECLARATION GATE.

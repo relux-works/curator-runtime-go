@@ -10,7 +10,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/relux-works/haligward-pantheon/internal/ident"
+	"github.com/relux-works/curator-runtime-go/internal/ident"
 )
 
 // ID is a plugin's stable identity. It is global within a registry; Kind is a

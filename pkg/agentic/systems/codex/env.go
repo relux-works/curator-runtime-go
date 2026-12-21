@@ -1,8 +1,8 @@
 package codex
 
 import (
-	"github.com/relux-works/haligward-pantheon/internal/runtimeenv"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/internal/runtimeenv"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // The codex child-environment contract, ported from the source's

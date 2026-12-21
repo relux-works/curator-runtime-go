@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // QWEN'S STDIN IS A PROTOCOL, NOT A PROMPT.

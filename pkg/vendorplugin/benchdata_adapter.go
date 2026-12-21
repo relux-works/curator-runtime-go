@@ -1,8 +1,8 @@
 package vendorplugin
 
 import (
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/benchdata"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/benchdata"
 )
 
 // ModelsFromBenchdata projects data-only declarations onto the existing vendor

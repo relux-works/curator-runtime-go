@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // Claim: every admitted gateway launch (fresh, exact resume, with or without

@@ -8,9 +8,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/relux-works/haligward-pantheon/internal/launchenv"
+	"github.com/relux-works/curator-runtime-go/internal/launchenv"
 )
 
 // BinaryFS is instance-local filesystem evidence. Resolution never uses Stat:

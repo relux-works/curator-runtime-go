@@ -1,6 +1,6 @@
 package codex
 
-import "github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+import "github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 
 // CodexCLIHarnessID is the canonical Curator harness identifier for Codex CLI.
 const CodexCLIHarnessID harnessapi.ID = "codex_cli"

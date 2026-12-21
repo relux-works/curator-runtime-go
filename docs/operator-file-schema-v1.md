@@ -1,24 +1,24 @@
 # Operator runtime and binding files: schema v1
 
 **Schema version:** 1
-**Owner:** `haligward-pantheon` runtime-catalog slice
-**Audience:** Pantheon operators, runtime discovery and role-profile consumers
+**Owner:** `curator-runtime-go` runtime-catalog slice
+**Audience:** Curator Runtime operators, runtime discovery and role-profile consumers
 
-Pantheon reads machine-local TOML files under `~/.haligward/`. The model
+Curator Runtime reads machine-local TOML files under `~/.curator/`. The model
 catalog is standalone. It needs only an effective `HOME` in the launch
-environment and the vendor plugins compiled into Pantheon.
+environment and the vendor plugins compiled into Curator Runtime.
 
-## Migrating from `~/.curator/`
+## Migrating from `~/.haligward/`
 
-Move `~/.curator/catalog.toml` to `~/.haligward/catalog.toml` and remove
+Move `~/.haligward/catalog.toml` to `~/.curator/catalog.toml` and remove
 the legacy entry. Do the same for `runtimes.toml` and `engines.toml`. If a
 destination already exists, reconcile the two files before removing the old
 one. A directory or dangling symlink at the old name also blocks discovery.
 
-Interactive launch compilation reports `legacy_curator_catalog_present`
+Interactive launch compilation reports `legacy_haligward_catalog_present`
 when the old model catalog exists. Local model discovery checks for both
 legacy runtime and engine files before using a cached result. Either yields
-a `conflicting` refusal with subject `legacy_curator_config_present` and
+a `conflicting` refusal with subject `legacy_haligward_config_present` and
 the affected basename. The separate `~/.agents/.configs/local-models.toml`
 fallback remains available.
 
@@ -42,10 +42,10 @@ fallback remains available.
   time windows, effort declarations, and billing classes are preserved exactly
   by value. This schema does not reinterpret or widen those policies.
 
-## `~/.haligward/runtimes.toml`
+## `~/.curator/runtimes.toml`
 
 The runtime catalog declares a machine runtime and its system. An engine
-reference names an entry in `~/.haligward/engines.toml`; engine entry contents
+reference names an entry in `~/.curator/engines.toml`; engine entry contents
 remain owned by `curator-engines`.
 
 ```toml
@@ -120,7 +120,7 @@ non-negative bound for `context_window_tokens` above.
 The catalog parser does not start an engine, probe it, construct launch
 transport, or decide project admission.
 
-## `~/.haligward/engines.toml`
+## `~/.curator/engines.toml`
 
 The engine catalog is owned by `curator-engines`. Its entries use
 `[engines.<name>]`. This package reads the catalog only to establish whether a
@@ -145,7 +145,7 @@ engine = "mlx"
 ## Exact local weights (additive; schema stays 1)
 
 **Status:** documented contract only. The readers, validation and certified
-launch gate land with the switch of the launch path to the `~/.haligward`
+launch gate land with the switch of the launch path to the `~/.curator`
 catalog, the engine side with `curator-engines`.
 Nothing in this section is enforced by the current readers.
 
@@ -254,7 +254,7 @@ merges pins like other values: a valid source fills absence, an equal value is
 a no-op, a disagreement is a typed `conflicting` refusal, and an absent source
 preserves the destination. A pin is never synthesized from the engine value.
 
-## `~/.haligward/models.toml`
+## `~/.curator/models.toml`
 
 `models.toml` may contain other operator-owned policy tables. The binding
 parser reads `[bindings.<role>]`; import copies admission, window, effort,
@@ -275,7 +275,7 @@ value absent is discoverable as unbound. A present value with the wrong TOML
 type is malformed. Profile spelling is preserved exactly for the Curator
 consumer. No implicit profile, runtime, credential, or launch mode is selected.
 
-## `~/.haligward/catalog.toml` (model catalog, `model-catalog/1`)
+## `~/.curator/catalog.toml` (model catalog, `model-catalog/1`)
 
 The model catalog declares what can be launched, as plain strings in a
 vendor > model > reasoning hierarchy, so a new model or reasoning word needs no
@@ -342,11 +342,11 @@ The last `HOME` entry in the launch environment wins, including any trailing
 spaces. An absent or empty value disables operator model discovery.
 `catalog.toml` must be a regular file of at most 1 MiB. Symlinks, FIFOs,
 directories, oversized files and read errors produce `catalog_read_failed`.
-Pantheon validates the whole file even when the request omits model or
+Curator Runtime validates the whole file even when the request omits model or
 effort, or the harness has no effort transport. An unknown model ID still
 passes through to the harness after validation.
 
-`haligward-pantheon capabilities` reports the compiled `model_catalog`
+`curator-runtime capabilities` reports the compiled `model_catalog`
 with schema version 1, the effort order, vendor IDs, model rows and runtime
 declarations. Runtime-owned models such as Muse appear under their
 declarations. This command ignores operator files and never probes a target.

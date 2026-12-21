@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // LocalProviderSettingsStatus reports only the names discarded by the same

@@ -1,9 +1,9 @@
 package harnessregistry
 
 import (
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/kimi"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/kimi"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 )
 
 // ManagedHomeSpecs returns the pure adapter-owned managed-home specifications

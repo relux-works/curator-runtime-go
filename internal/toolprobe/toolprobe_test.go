@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
 )
 
 // The release-triple grammar, pinned both ways: exact triples admit,

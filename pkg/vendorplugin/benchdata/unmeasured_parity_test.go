@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/unmeasured"
+	"github.com/relux-works/curator-runtime-go/internal/unmeasured"
 )
 
 //go:embed unmeasured_models.json

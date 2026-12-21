@@ -60,7 +60,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // Canonical provider IDs. These are runtime IDs (vendorplugin.RuntimeID), not

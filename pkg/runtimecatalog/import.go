@@ -10,8 +10,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	localmodels "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/local-models"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	localmodels "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/local-models"
 )
 
 type ImportPlan struct {

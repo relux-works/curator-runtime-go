@@ -23,10 +23,10 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // ErrConfigMalformed names a local-models.toml that was FOUND but failed to
@@ -172,15 +172,15 @@ func operatorConfigDirPath() (string, error) {
 	}
 	// Check before every cache lookup, even if this home was previously absent.
 	for _, file := range []string{runtimesFileName, enginesFileName} {
-		_, err := os.Lstat(filepath.Join(home, ".curator", file))
+		_, err := os.Lstat(filepath.Join(home, ".haligward", file))
 		if err == nil {
-			return "", refuse(RefusalConflicting, file, "legacy_curator_config_present")
+			return "", refuse(RefusalConflicting, file, "legacy_haligward_config_present")
 		}
 		if !os.IsNotExist(err) {
 			return "", refuse(RefusalReadFailed, file, "")
 		}
 	}
-	return filepath.Join(home, ".haligward"), nil
+	return filepath.Join(home, ".curator"), nil
 }
 
 // readHomeConfigFile is the legacy single-file reader preserved for the

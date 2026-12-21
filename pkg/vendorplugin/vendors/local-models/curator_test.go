@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // curatorPiRuntimes is the Curator-catalog equivalent of validTOML: the pi

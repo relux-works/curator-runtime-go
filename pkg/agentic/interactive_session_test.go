@@ -7,14 +7,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/kimi"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/muse"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/pi"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/pinative"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/kimi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/muse"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/pi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/pinative"
 )
 
 func interactiveStubEnv(t *testing.T, binaries ...string) []string {

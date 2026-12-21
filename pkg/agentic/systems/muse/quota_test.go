@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/quotatest"
-	"github.com/relux-works/haligward-pantheon/pkg/providerquota"
+	"github.com/relux-works/curator-runtime-go/internal/quotatest"
+	"github.com/relux-works/curator-runtime-go/pkg/providerquota"
 )
 
 func TestReview14AbsentUsageUnknownAuthentication(t *testing.T) {

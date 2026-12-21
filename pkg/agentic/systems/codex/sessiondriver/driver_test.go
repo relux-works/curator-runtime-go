@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	ap "github.com/relux-works/haligward-pantheon/pkg/sessiondriver"
+	ap "github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 )
 
 func driverConfig() ap.Config {

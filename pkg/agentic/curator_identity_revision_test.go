@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // Revision compatibility of Curator fragment identity: a Revision-only drift

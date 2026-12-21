@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 )
 
 func TestAcknowledgementsBindFullIntent(t *testing.T) {

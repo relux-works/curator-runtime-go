@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"time"
 
-	pl "github.com/relux-works/haligward-pantheon/pkg/providerlimits"
+	pl "github.com/relux-works/curator-runtime-go/pkg/providerlimits"
 )
 
 // fixedNow is the same instant .scripts/limitstate_xrt.go anchors on. The two

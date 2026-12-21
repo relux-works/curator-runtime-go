@@ -1,6 +1,6 @@
-# Agent instructions for Haligward Pantheon
+# Agent instructions for Curator Runtime (`curator-runtime-go`)
 
-Module: `github.com/relux-works/haligward-pantheon`.
+Module: `github.com/relux-works/curator-runtime-go`.
 
 This repository is public. Everything committed here is visible to anyone.
 

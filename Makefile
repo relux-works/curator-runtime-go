@@ -1,12 +1,12 @@
-.PHONY: all build test vet regress install clean spec-sync
+.PHONY: all build build-runtime test vet regress install install-runtime clean spec-sync
 
-ROOT_DIR := $(shell pwd)
-CLI_DIR  := $(ROOT_DIR)/tools/agents-management
-BIN_DIR  := $(HOME)/.local/bin
+ROOT_DIR    := $(shell pwd)
+CLI_DIR     := $(ROOT_DIR)/tools/agents-management
+BIN_DIR     := $(HOME)/.local/bin
 
-# Output path of `make build`. Overridable so a caller (a test, a release job)
-# can build into a scratch directory without touching the checkout.
-BIN ?= $(CLI_DIR)/agents-management
+# Output path of `make build` (agents-management CLI) and `make build-runtime` (curator-runtime CLI).
+BIN         ?= $(CLI_DIR)/agents-management
+RUNTIME_BIN ?= $(ROOT_DIR)/bin/curator-runtime
 
 # Version metadata from git. Overridable so a caller can build with known
 # values and assert they reached the binary.
@@ -14,7 +14,7 @@ VERSION    ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
 COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
-CLI_PKG := github.com/relux-works/haligward-pantheon/tools/agents-management/cmd
+CLI_PKG := github.com/relux-works/curator-runtime-go/tools/agents-management/cmd
 
 LDFLAGS := -X $(CLI_PKG).Version=$(VERSION) \
            -X $(CLI_PKG).Commit=$(COMMIT) \
@@ -26,10 +26,14 @@ LDFLAGS := -X $(CLI_PKG).Version=$(VERSION) \
 # (skill-project-management TASK-260819-3vr8j3).
 GOFLAGS_MOD := -mod=mod
 
-all: build
+all: build build-runtime
 
 build:
 	@go build $(GOFLAGS_MOD) -ldflags '$(LDFLAGS)' -o $(BIN) ./tools/agents-management
+
+build-runtime:
+	@mkdir -p $(dir $(RUNTIME_BIN))
+	@go build $(GOFLAGS_MOD) -trimpath -o $(RUNTIME_BIN) ./cmd/curator-runtime
 
 test:
 	@go test $(GOFLAGS_MOD) ./... -count=1
@@ -56,8 +60,15 @@ install: build
 	@chmod +x $(BIN_DIR)/agents-management
 	@echo "Installed agents-management -> $(BIN_DIR)/agents-management"
 
+install-runtime: build-runtime
+	@mkdir -p $(BIN_DIR)
+	@rm -f $(BIN_DIR)/curator-runtime
+	@cp $(RUNTIME_BIN) $(BIN_DIR)/curator-runtime
+	@chmod +x $(BIN_DIR)/curator-runtime
+	@echo "Installed curator-runtime -> $(BIN_DIR)/curator-runtime"
+
 clean:
-	@rm -f $(CLI_DIR)/agents-management
+	@rm -f $(CLI_DIR)/agents-management $(RUNTIME_BIN)
 	@echo "Cleaned."
 
 spec-sync:

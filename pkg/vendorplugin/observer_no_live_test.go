@@ -23,12 +23,12 @@ var observerBoundaryAllowedImports = map[string]bool{
 	"errors": true, "fmt": true, "math": true, "math/rand": true,
 	"reflect": true, "regexp": true, "sort": true, "strings": true, "sync": true,
 	"testing": true, "time": true,
-	"github.com/relux-works/haligward-pantheon/internal/ident":             true,
-	"github.com/relux-works/haligward-pantheon/pkg/agentic":                true,
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine":        true,
-	"github.com/relux-works/haligward-pantheon/pkg/plugin":                 true,
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin":           true,
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/benchdata": true,
+	"github.com/relux-works/curator-runtime-go/internal/ident":             true,
+	"github.com/relux-works/curator-runtime-go/pkg/agentic":                true,
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine":        true,
+	"github.com/relux-works/curator-runtime-go/pkg/plugin":                 true,
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin":           true,
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/benchdata": true,
 }
 
 // TestObserverBoundaryHasNoLiveProbeSurface keeps this task's production and

@@ -61,7 +61,7 @@ package muse
 import (
 	"fmt"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // systemID is this plugin's identity.

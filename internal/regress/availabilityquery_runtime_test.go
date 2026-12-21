@@ -3,7 +3,7 @@ package regress
 import (
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // CLASS 8 — AvailabilityQuery.Runtime is backward compatible by

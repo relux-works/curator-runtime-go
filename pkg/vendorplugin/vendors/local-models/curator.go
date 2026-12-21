@@ -1,6 +1,6 @@
 // Operator catalog resolution for local runtimes.
 //
-// The launch path reads ~/.haligward/runtimes.toml plus ~/.haligward/engines.toml
+// The launch path reads ~/.curator/runtimes.toml plus ~/.curator/engines.toml
 // as its source of local runtime/model rows and engine pointers. The legacy
 // ~/.agents/.configs/local-models.toml is an explicit fallback with a typed
 // deprecation warning. When both are present and disagree on an overlapping
@@ -35,11 +35,11 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/relux-works/haligward-pantheon/internal/enginecatalogschema"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/internal/enginecatalogschema"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 const (

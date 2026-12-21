@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	"github.com/relux-works/haligward-pantheon/pkg/runtimecatalog"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/google"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/openai"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/google"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/openai"
 )
 
 func testCatalogRegistry(t *testing.T) *vendorplugin.Registry {
@@ -99,7 +99,7 @@ func TestResolveCatalogModelRefusesConflictingDeclarationsAndPreservesEffortNone
 	t.Run("unregistered-catalog-vendor-refuses-unsupported", func(t *testing.T) {
 		vReg := testCatalogRegistry(t)
 		opHome := t.TempDir()
-		operatorDir := filepath.Join(opHome, ".haligward")
+		operatorDir := filepath.Join(opHome, ".curator")
 		if err := os.MkdirAll(operatorDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -120,13 +120,13 @@ func TestResolveCatalogModelRefusesConflictingDeclarationsAndPreservesEffortNone
 		trimmedHome := filepath.Join(base, "h")
 		spacedHome := filepath.Join(base, "h ")
 		for _, dir := range []string{trimmedHome, spacedHome} {
-			if err := os.MkdirAll(filepath.Join(dir, ".haligward"), 0o700); err != nil {
+			if err := os.MkdirAll(filepath.Join(dir, ".curator"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}
 		// Put an extension ONLY in the trimmed directory; spaced HOME must NOT read it.
 		catalogTOML := "schema_version = 1\n\n[vendors.openai.models.\"gpt-6-astra\"]\neffort = { accepts = [\"minimal\"] }\n"
-		if err := os.WriteFile(filepath.Join(trimmedHome, ".haligward", "catalog.toml"), []byte(catalogTOML), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(trimmedHome, ".curator", "catalog.toml"), []byte(catalogTOML), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := resolveCatalogModel(vReg, codex.New().ID(), "gpt-6-astra", "minimal", agentic.EffortTransportArgv, []string{"HOME=" + spacedHome}); !errors.Is(err, vendorplugin.ErrEffortNotInVocabulary) {
@@ -140,10 +140,10 @@ func TestCatalogRefusedBeforeDefaultLaunchOrProbe(t *testing.T) {
 		name, dir, body string
 		kind            runtimecatalog.RefusalKind
 	}{
-		{"legacy", ".curator", "invalid", runtimecatalog.RefusalConflicting},
-		{"malformed", ".haligward", "invalid", runtimecatalog.RefusalMalformed},
-		{"conflict", ".haligward", "schema_version=1\n[vendors.openai.models.astra]\ncontext_window=100000", runtimecatalog.RefusalConflicting},
-		{"unsupported", ".haligward", "schema_version=1\n[vendors.unknownvendor.models.x]\nsystems=['codex']", runtimecatalog.RefusalUnsupported},
+		{"legacy", ".haligward", "invalid", runtimecatalog.RefusalConflicting},
+		{"malformed", ".curator", "invalid", runtimecatalog.RefusalMalformed},
+		{"conflict", ".curator", "schema_version=1\n[vendors.openai.models.astra]\ncontext_window=100000", runtimecatalog.RefusalConflicting},
+		{"unsupported", ".curator", "schema_version=1\n[vendors.unknownvendor.models.x]\nsystems=['codex']", runtimecatalog.RefusalUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -164,7 +164,7 @@ func TestCatalogRefusedBeforeDefaultLaunchOrProbe(t *testing.T) {
 				res, err := Build(t.Context(), req)
 				var r *runtimecatalog.Refusal
 				if !errors.As(err, &r) || r.Kind != tc.kind || len(res.Argv) != 0 ||
-					(tc.name == "legacy" && r.Subject != "legacy_curator_catalog_present") {
+					(tc.name == "legacy" && r.Subject != "legacy_haligward_catalog_present") {
 					t.Errorf("%s / %q / %q: %v", req.EnvID, req.Model, req.Effort, err)
 				}
 			}

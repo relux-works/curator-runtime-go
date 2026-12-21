@@ -1,7 +1,7 @@
 // Package interactiverun builds harness-neutral interactive launch plans
-// backed by pkg/agentic and the registered Pantheon system plugins.
+// backed by pkg/agentic and the registered Curator Runtime system plugins.
 //
-// Callers such as `haligward run` pass an environment identifier, optional
+// Callers such as `curator run` pass an environment identifier, optional
 // Curator launch fragment, and harness-neutral operator options (model,
 // reasoning effort, permission mode, continue/resume, native passthrough args)
 // without importing system-specific packages or spelling provider flags.
@@ -14,27 +14,27 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/internal/launchenv"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/kimi"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/muse"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/pi"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/pinative"
-	"github.com/relux-works/haligward-pantheon/pkg/capabilitydrift"
-	"github.com/relux-works/haligward-pantheon/pkg/runtimecatalog"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/internal/launchenv"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/kimi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/muse"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/pi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/pinative"
+	"github.com/relux-works/curator-runtime-go/pkg/capabilitydrift"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 
-	_ "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/alibaba"
-	_ "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/anthropic"
-	_ "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/google"
-	_ "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/moonshot"
-	_ "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/openai"
+	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/alibaba"
+	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/anthropic"
+	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/google"
+	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/moonshot"
+	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/openai"
 )
 
-// Request describes a harness-neutral interactive launch to plan via Pantheon.
+// Request describes a harness-neutral interactive launch to plan via Curator Runtime.
 type Request struct {
 	// EnvID is a Curator environment ID, alias, or canonical agentic SystemID.
 	EnvID string
@@ -45,7 +45,7 @@ type Request struct {
 	// Model is an optional model override. When empty, the harness default model
 	// is used (DefaultModel=true).
 	Model string
-	// Effort is an optional reasoning-effort override (transported by Pantheon
+	// Effort is an optional reasoning-effort override (transported by Curator Runtime
 	// or refused if the target harness declares EffortTransportNone).
 	Effort string
 	// PermissionMode is optional ("native" or "yolo"). Empty defers to Context
@@ -86,7 +86,7 @@ type Result struct {
 	PermissionMode agentic.PermissionMode
 }
 
-// Build plans an interactive launch using Pantheon's single-source system
+// Build plans an interactive launch using Curator Runtime's single-source system
 // plugins, probing binary/release evidence only when needed by the target
 // system or requested permission posture.
 func Build(ctx context.Context, req Request) (Result, error) {
@@ -288,7 +288,7 @@ func resolveEffectivePermission(requested agentic.PermissionMode, frag *agentic.
 }
 
 // computeEnvOverlay returns ONLY environment entries added or modified by
-// Pantheon or explicitly declared in the Curator launch fragment. Inherited
+// Curator Runtime or explicitly declared in the Curator launch fragment. Inherited
 // ambient parent variables (including credentials/tokens) are never copied into
 // the overlay map.
 func computeEnvOverlay(parent, child []string, frag *agentic.CuratorContext) map[string]string {

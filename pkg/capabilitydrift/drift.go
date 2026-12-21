@@ -1,9 +1,9 @@
-// Package capabilitydrift implements Haligward Pantheon's sliding CLI
+// Package capabilitydrift implements Curator Runtime's sliding CLI
 // version-support window policy ([current-2 .. current] minors; clean cutover
 // on major bump) and lightweight capability-drift diagnostics against live
 // installed harness binaries.
 //
-// Expected CLI flags and subcommands are derived dynamically from the Pantheon
+// Expected CLI flags and subcommands are derived dynamically from the Curator Runtime
 // system plugins themselves so this package carries zero duplicated flag
 // spellings or hardcoded plugin ID strings.
 package capabilitydrift
@@ -20,12 +20,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/releasegrammar"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/kimi"
+	"github.com/relux-works/curator-runtime-go/internal/releasegrammar"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/kimi"
 )
 
 const defaultProbeTimeout = 5 * time.Second
@@ -81,7 +81,7 @@ type Report struct {
 }
 
 // SupportWindows returns the normative sliding support windows for all
-// interactive Pantheon harnesses (sorted by SystemID).
+// interactive Curator Runtime harnesses (sorted by SystemID).
 func SupportWindows() []VersionWindow {
 	return []VersionWindow{
 		{
@@ -130,7 +130,7 @@ func WindowFor(envID string) (VersionWindow, bool) {
 // EvaluateRelease classifies detectedRelease against w under the sliding
 // [current-2 .. current] minor policy + clean major-bump cutover rule.
 //
-// Pantheon separates window-mode launch admissibility ([feature_floor, next_major),
+// Curator Runtime separates window-mode launch admissibility ([feature_floor, next_major),
 // e.g. Codex [0.163.0, 1.0.0) and Claude [2.1.312, 3.0.0)) from exact-release
 // qualification (<= current_release). Same-major releases newer than
 // current_release remain runnable in window mode while live --help/schema
@@ -160,7 +160,7 @@ func EvaluateRelease(w VersionWindow, detectedRelease string) []DriftFinding {
 			Code:     "major_version_cutover",
 			Severity: SeverityError,
 			Detail:   fmt.Sprintf("%s %s crosses major boundary (supported major %d.x: >=%s, <%s)", w.System, rel, curMaj, w.FeatureFloorRelease, w.MaxReleaseExclusive),
-			Hint:     fmt.Sprintf("upgrade Pantheon adapter for %s major %d or install a %d.x CLI", w.System, detMaj, curMaj),
+			Hint:     fmt.Sprintf("upgrade Curator Runtime adapter for %s major %d or install a %d.x CLI", w.System, detMaj, curMaj),
 		}}
 	}
 	if cmp, ok := releasegrammar.CompareReleaseTriple(rel, w.FeatureFloorRelease); ok && cmp < 0 {
@@ -184,13 +184,13 @@ func EvaluateRelease(w VersionWindow, detectedRelease string) []DriftFinding {
 			Code:     "unverified_newer_minor",
 			Severity: SeverityWarn,
 			Detail:   fmt.Sprintf("%s %s is newer than qualified current_release %s (window-mode ceiling <%s; flags probed dynamically)", w.System, rel, w.CurrentRelease, w.MaxReleaseExclusive),
-			Hint:     fmt.Sprintf("qualify %s %s and bump current_release in Pantheon capabilitydrift", w.System, rel),
+			Hint:     fmt.Sprintf("qualify %s %s and bump current_release in Curator Runtime capabilitydrift", w.System, rel),
 		}}
 	}
 	return nil
 }
 
-// ProbeAll checks capability drift across all interactive Pantheon harnesses
+// ProbeAll checks capability drift across all interactive Curator Runtime harnesses
 // present on env's PATH. Missing binaries are reported as installed=false (ok).
 func ProbeAll(ctx context.Context, env []string) Report {
 	if ctx == nil {
@@ -262,7 +262,7 @@ func ProbeHarness(ctx context.Context, envID string, env []string) HarnessReport
 
 	hr.Findings = append(hr.Findings, EvaluateRelease(w, release)...)
 
-	// Derive expected flags/subcommands directly from the Pantheon plugin.
+	// Derive expected flags/subcommands directly from the Curator Runtime plugin.
 	rootFlags, subcmdFlags := extractExpectedContract(sys, release)
 	if len(rootFlags) > 0 || len(subcmdFlags) > 0 {
 		helpText, helpErr := runCommandOutput(ctx, binPath, []string{"--help"}, env)
@@ -281,7 +281,7 @@ func ProbeHarness(ctx context.Context, envID string, env []string) HarnessReport
 						Code:     "capability_drift_missing_flag",
 						Severity: SeverityError,
 						Detail:   fmt.Sprintf("%s %s --help does not declare required flag %q", w.System, release, fl),
-						Hint:     fmt.Sprintf("inspect `%s --help` and update Pantheon %s adapter for release %s", binPath, w.System, release),
+						Hint:     fmt.Sprintf("inspect `%s --help` and update Curator Runtime %s adapter for release %s", binPath, w.System, release),
 					})
 				}
 			}
@@ -293,7 +293,7 @@ func ProbeHarness(ctx context.Context, envID string, env []string) HarnessReport
 						Code:     "capability_drift_missing_subcommand",
 						Severity: SeverityError,
 						Detail:   fmt.Sprintf("%s %s --help does not declare required subcommand %q", w.System, release, subcmd),
-						Hint:     fmt.Sprintf("inspect `%s --help` and update Pantheon %s adapter for release %s", binPath, w.System, release),
+						Hint:     fmt.Sprintf("inspect `%s --help` and update Curator Runtime %s adapter for release %s", binPath, w.System, release),
 					})
 					continue
 				}
@@ -315,7 +315,7 @@ func ProbeHarness(ctx context.Context, envID string, env []string) HarnessReport
 							Code:     "capability_drift_missing_flag",
 							Severity: SeverityError,
 							Detail:   fmt.Sprintf("%s %s `%s --help` does not declare required flag %q", w.System, release, subcmd, fl),
-							Hint:     fmt.Sprintf("inspect `%s %s --help` and update Pantheon %s adapter for release %s", binPath, subcmd, w.System, release),
+							Hint:     fmt.Sprintf("inspect `%s %s --help` and update Curator Runtime %s adapter for release %s", binPath, subcmd, w.System, release),
 						})
 					}
 				}
@@ -330,7 +330,7 @@ func ProbeHarness(ctx context.Context, envID string, env []string) HarnessReport
 				Code:     "capability_drift_schema",
 				Severity: SeverityWarn,
 				Detail:   schemaErr.Error(),
-				Hint:     fmt.Sprintf("inspect `%s debug models --bundled` and update Pantheon codex model schema for %s", binPath, release),
+				Hint:     fmt.Sprintf("inspect `%s debug models --bundled` and update Curator Runtime codex model schema for %s", binPath, release),
 			})
 		}
 	}
@@ -364,10 +364,10 @@ func EnrichReleaseError(envID, detectedRelease string, err error) error {
 		return err
 	}
 	if detectedRelease != "" {
-		return fmt.Errorf("%w (detected %s %s; supported window [%s .. %s], major cutover <%s; run `haligward doctor` for full drift diagnostics)",
+		return fmt.Errorf("%w (detected %s %s; supported window [%s .. %s], major cutover <%s; run `curator doctor` for full drift diagnostics)",
 			err, w.System, detectedRelease, w.MinWindowRelease, w.CurrentRelease, w.MaxReleaseExclusive)
 	}
-	return fmt.Errorf("%w (supported %s window [%s .. %s], major cutover <%s; run `haligward doctor` for full drift diagnostics)",
+	return fmt.Errorf("%w (supported %s window [%s .. %s], major cutover <%s; run `curator doctor` for full drift diagnostics)",
 		err, w.System, w.MinWindowRelease, w.CurrentRelease, w.MaxReleaseExclusive)
 }
 
@@ -380,7 +380,7 @@ func RenderReport(rep Report) string {
 	} else if rep.WarnCount > 0 {
 		state = "WARN"
 	}
-	fmt.Fprintf(&b, "Pantheon CLI Capability Doctor: %s (errors=%d warnings=%d)\n", state, rep.ErrorCount, rep.WarnCount)
+	fmt.Fprintf(&b, "Curator Runtime CLI Capability Doctor: %s (errors=%d warnings=%d)\n", state, rep.ErrorCount, rep.WarnCount)
 	for _, hr := range rep.Harnesses {
 		if !hr.Installed {
 			fmt.Fprintf(&b, "  [SKIP] %-12s not installed on PATH (window [%s..%s], <%s)\n",

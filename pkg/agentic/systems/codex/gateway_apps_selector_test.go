@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // Claim: selectsOwnedSetting recognises every argument form that switches a

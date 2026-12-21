@@ -1,6 +1,6 @@
 package pi
 
-import "github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+import "github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 
 // PiHarnessID is the canonical Curator harness identifier for Pi CLI.
 const PiHarnessID harnessapi.ID = "pi"

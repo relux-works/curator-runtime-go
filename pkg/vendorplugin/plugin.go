@@ -1,6 +1,6 @@
 package vendorplugin
 
-import "github.com/relux-works/haligward-pantheon/pkg/agentic"
+import "github.com/relux-works/curator-runtime-go/pkg/agentic"
 
 // Helpers every vendor plugin needs, declared once here rather than four
 // times across the plugins.

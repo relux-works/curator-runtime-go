@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/refusalscan"
+	"github.com/relux-works/curator-runtime-go/internal/refusalscan"
 )
 
 func TestHostedResumeCensusAndNamedNarrowingMutants(t *testing.T) {

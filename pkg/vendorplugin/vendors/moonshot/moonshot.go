@@ -4,10 +4,10 @@ package moonshot
 import (
 	"fmt"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 
-	_ "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/kimi"
+	_ "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/kimi"
 )
 
 // VendorID is the normalized MoonshotAI vendor identifier.

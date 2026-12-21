@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"sync"
 
-	ap "github.com/relux-works/haligward-pantheon/pkg/sessiondriver"
+	ap "github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 )
 
 type Driver struct {

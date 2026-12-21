@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/capabilitydrift"
+	"github.com/relux-works/curator-runtime-go/pkg/capabilitydrift"
 )
 
 func writeFakeCLI(t *testing.T, dir, name, script string) {

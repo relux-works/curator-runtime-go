@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/pkg/providerlimits"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/providerlimits"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // CLASS 3 — an availability verdict derived from a real state file.

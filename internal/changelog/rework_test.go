@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
 )
 
 // rootAddFixture reproduces both panels' root-history case: name order is

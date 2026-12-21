@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/unmeasured"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/internal/unmeasured"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 
 	// The muse HARNESS, imported here and nowhere in the vendor layer.
 	//
@@ -23,8 +23,8 @@ import (
 	// compiled in, and the refusal this file cares about (the broker was never
 	// established) would never be reached. Importing it makes the assertion
 	// about the vendor layer instead of about the test binary's import list.
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
-	_ "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/muse"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
+	_ "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/muse"
 )
 
 // The release gate: admitted-pair digests, reproduced from the ported model

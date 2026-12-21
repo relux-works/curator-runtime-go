@@ -3,16 +3,16 @@
 package harnessregistry
 
 import (
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/cursor"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/gemini"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/muse"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/opencode"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/pi"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/windsurf"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/cursor"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/gemini"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/muse"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/opencode"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/pi"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/windsurf"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 )
 
 // DefaultID retains the existing default canonical identifier.

@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	processStartTimePackageImportPath = "github.com/relux-works/haligward-pantheon/pkg/providerlimits"
+	processStartTimePackageImportPath = "github.com/relux-works/curator-runtime-go/pkg/providerlimits"
 	processStartTimeGuardMutantEnv    = "PROVIDERLIMITS_STARTTIME_GUARD_MUTANT"
 )
 

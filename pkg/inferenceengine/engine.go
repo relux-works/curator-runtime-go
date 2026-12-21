@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
 )
 
 // Kind is declared here, as plugin data, rather than in the registry.

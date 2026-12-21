@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/gosources"
+	"github.com/relux-works/curator-runtime-go/internal/gosources"
 )
 
 type processStartTimeErrorSite struct {

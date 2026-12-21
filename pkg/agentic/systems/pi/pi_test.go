@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/localruntime"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/localruntime"
 )
 
 // fakeStatusReader is the scriptable StatusReader §1 of the adversarial plan

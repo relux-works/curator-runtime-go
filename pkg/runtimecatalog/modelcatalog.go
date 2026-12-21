@@ -6,13 +6,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // Model catalog, schema model-catalog/1.
 //
-// ~/.haligward/catalog.toml lets the operator declare launchable models in a
+// ~/.curator/catalog.toml lets the operator declare launchable models in a
 // vendor > model > reasoning hierarchy, so a new model or reasoning word needs
 // no code change in this module or its consumers. The
 // file is ADDITIVE to the module's own declarations: it may add models to a

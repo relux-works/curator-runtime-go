@@ -7,8 +7,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
 )
 
 // PluginKind is the compatibility declaration kind for model vendors. It is

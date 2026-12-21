@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/relux-works/haligward-pantheon/internal/launchenv"
+	"github.com/relux-works/curator-runtime-go/internal/launchenv"
 )
 
 const (
 	maxCatalogBytes      = 1 << 20
-	legacyCatalogSubject = "legacy_curator_catalog_present"
+	legacyCatalogSubject = "legacy_haligward_catalog_present"
 )
 
 // ResolveOperatorConfigDir uses only the launch environment's effective HOME.
@@ -21,7 +21,7 @@ func ResolveOperatorConfigDir(env []string) (dir string, home string, ok bool) {
 	if !ok || home == "" {
 		return "", "", false
 	}
-	return filepath.Join(home, ".haligward"), home, true
+	return filepath.Join(home, ".curator"), home, true
 }
 
 // CheckNoLegacyCatalog refuses any legacy directory entry, including a broken
@@ -31,7 +31,7 @@ func CheckNoLegacyCatalog(env []string) error {
 	if !ok {
 		return nil
 	}
-	_, err := os.Lstat(filepath.Join(home, ".curator", CatalogFile))
+	_, err := os.Lstat(filepath.Join(home, ".haligward", CatalogFile))
 	switch {
 	case err == nil:
 		return refuse(RefusalConflicting, CatalogFile, legacyCatalogSubject)

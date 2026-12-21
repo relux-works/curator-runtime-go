@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/relux-works/haligward-pantheon/internal/refusalscan"
+	"github.com/relux-works/curator-runtime-go/internal/refusalscan"
 	"path/filepath"
 	"regexp"
 	"strings"

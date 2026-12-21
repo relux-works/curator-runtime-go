@@ -1,8 +1,8 @@
 package codex
 
 import (
-	codexdriver "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex/sessiondriver"
-	"github.com/relux-works/haligward-pantheon/pkg/sessiondriver"
+	codexdriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 )
 
 // SessionDriverDescriptor returns the wire-protocol session driver descriptor for Codex app-server.

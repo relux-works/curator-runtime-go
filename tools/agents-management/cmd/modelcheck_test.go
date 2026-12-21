@@ -13,16 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/catalogobservation"
-	"github.com/relux-works/haligward-pantheon/pkg/engineobservation"
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
-	"github.com/relux-works/haligward-pantheon/pkg/inferenceengine/engines/mlx"
-	"github.com/relux-works/haligward-pantheon/pkg/localruntime"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	localmodels "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/local-models"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/catalogobservation"
+	"github.com/relux-works/curator-runtime-go/pkg/engineobservation"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
+	"github.com/relux-works/curator-runtime-go/pkg/inferenceengine/engines/mlx"
+	"github.com/relux-works/curator-runtime-go/pkg/localruntime"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	localmodels "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/local-models"
 )
 
 const (

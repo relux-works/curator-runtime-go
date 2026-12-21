@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/refusalscan"
+	"github.com/relux-works/curator-runtime-go/internal/refusalscan"
 )
 
 func TestSwitchDefaultMemberReachabilityUsesOnlyItsCase(t *testing.T) {

@@ -2,7 +2,7 @@
 name: agents-management
 description: >
   Spawning and managing heterogeneous agentic systems and the model vendors
-  behind them, through the Haligward Pantheon Go module and CLI. Use for
+  behind them, through the Curator Runtime (`curator-runtime-go`) Go module and CLI. Use for
   agentic-system plugins (claude-code, codex, kimi, qwen-code, gemini-cli,
   antigravity, muse), vendor plugins (anthropic, openai, alibaba, google, moonshot),
   runtime declarations, per-model reasoning-effort vocabularies, capability
@@ -18,7 +18,7 @@ triggers:
   - агент, спавн, раннтайм, вендор, лимиты, модели, эффорт
 ---
 
-# Haligward Pantheon
+# Curator Runtime (`curator-runtime-go`)
 
 A standalone Go module and JSON provider CLI for the question *which agent runs, on which model,
 and whether it may launch right now*. It is the spawn plane extracted from
@@ -43,21 +43,21 @@ should know before it wires `providerlimits`, not after.
 
 ## Operator model onboarding
 
-Inspect `haligward-pantheon capabilities` for the compiled `model_catalog`.
+Inspect `curator-runtime capabilities` for the compiled `model_catalog`.
 It includes runtime-owned Muse models and reads no operator files.
 Use [schema v1](docs/operator-file-schema-v1.md) to add explicit models or
-extend accepted effort words in `~/.haligward/catalog.toml`. Supply the
+extend accepted effort words in `~/.curator/catalog.toml`. Supply the
 operator's `HOME` in the launch environment. A new model may declare
 `context_window` from 1 through 100,000,000 tokens. Claude Code requires
 100,000 through 1,000,000 inclusive and exports the value as
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. Other harnesses keep it as metadata.
 Use `spec.effort = "none"` to omit effort in a launch specification.
 
-Local bindings use `~/.haligward/runtimes.toml` and `~/.haligward/engines.toml`.
-Move any of these three files from `~/.curator/` to `~/.haligward/` and
+Local bindings use `~/.curator/runtimes.toml` and `~/.curator/engines.toml`.
+Move any of these three files from `~/.haligward/` to `~/.curator/` and
 remove the old entries after reconciling existing destinations. A remaining
-legacy entry stops discovery with `legacy_curator_catalog_present` or
-`legacy_curator_config_present`. The separate local-models fallback still
+legacy entry stops discovery with `legacy_haligward_catalog_present` or
+`legacy_haligward_config_present`. The separate local-models fallback still
 works. For a compiled availability-only addition, edit
 `pkg/vendorplugin/benchdata/unmeasured_models.json` and run
 `go run ./tools/gen-unmeasured` at the module root.
@@ -139,7 +139,7 @@ links the packages; the binary is a listing surface.
 ## Wiring it into a consumer
 
 ```
-github.com/relux-works/haligward-pantheon v0.4.3   # public module, no replace, no credential
+github.com/relux-works/curator-runtime-go v0.4.3   # public module, no replace, no credential
 ```
 
 A binary gets the plugins it blank-imports; each registers itself from its own

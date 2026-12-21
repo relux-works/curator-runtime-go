@@ -1,5 +1,5 @@
 // Package launchspec defines the declarative LaunchSpec (launch.json) and
-// RuntimeSnapshot (runtime.json) contracts for Haligward seats.
+// RuntimeSnapshot (runtime.json) contracts for Curator seats.
 //
 // A Seat separates one concrete launch instance (model, effort, permissions,
 // cwd, resume policy, supervisor, backend, tags) from its static Environment
@@ -21,8 +21,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/interactiverun"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/interactiverun"
 )
 
 const (
@@ -484,7 +484,7 @@ func ResolveResume(spec LaunchSpec, rt *RuntimeSnapshot) (bool, string, string) 
 }
 
 // Compile translates a validated LaunchSpec and optional RuntimeSnapshot into a
-// concrete Pantheon interactive launch plan via pkg/interactiverun.
+// concrete Curator Runtime interactive launch plan via pkg/interactiverun.
 func Compile(ctx context.Context, spec LaunchSpec, rt *RuntimeSnapshot, opts CompileOptions) (interactiverun.Result, error) {
 	spec = spec.Normalize()
 	if err := spec.Validate(); err != nil {

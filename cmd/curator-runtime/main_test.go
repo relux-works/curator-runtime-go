@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 func TestCapabilitiesPositiveAndNegative(t *testing.T) {
@@ -358,7 +358,7 @@ func TestCapabilitiesModelCatalog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
-	if err := os.MkdirAll(filepath.Join(home, ".curator", "catalog.toml"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(home, ".haligward", "catalog.toml"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var out, again, stderr bytes.Buffer
@@ -443,7 +443,7 @@ func TestCapabilitiesModelCatalog(t *testing.T) {
 
 func TestLaunchCompileCatalogRefusals(t *testing.T) {
 	for _, tc := range []struct{ code, subject, body string }{
-		{"legacy_curator_catalog_present", "legacy_curator_catalog_present", "schema_version=1"},
+		{"legacy_haligward_catalog_present", "legacy_haligward_catalog_present", "schema_version=1"},
 		{"catalog_conflicting", "openai/astra", "schema_version=1\n[vendors.openai.models.astra]\ncontext_window=200000"},
 		{"catalog_malformed", "openai/demo.context_window", "schema_version=1\n[vendors.openai.models.demo]\ncontext_window=0"},
 		{"catalog_unsupported", "schema_version", "schema_version=2"},
@@ -452,9 +452,9 @@ func TestLaunchCompileCatalogRefusals(t *testing.T) {
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			home := t.TempDir()
-			dir := filepath.Join(home, ".haligward")
-			if tc.code == "legacy_curator_catalog_present" {
-				dir = filepath.Join(home, ".curator")
+			dir := filepath.Join(home, ".curator")
+			if tc.code == "legacy_haligward_catalog_present" {
+				dir = filepath.Join(home, ".haligward")
 			}
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)

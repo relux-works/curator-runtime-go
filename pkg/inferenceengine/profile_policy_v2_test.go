@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	ie "github.com/relux-works/haligward-pantheon/pkg/inferenceengine"
+	ie "github.com/relux-works/curator-runtime-go/pkg/inferenceengine"
 )
 
 var policyV2Facts = []ie.Fact{ie.FactStressPolicy, ie.FactRestartSupervisionPolicy}

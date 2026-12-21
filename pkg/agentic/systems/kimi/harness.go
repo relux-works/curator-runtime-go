@@ -1,6 +1,6 @@
 package kimi
 
-import "github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+import "github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 
 // KimiCodeHarnessID is the canonical Curator harness identifier for Kimi Code CLI.
 const KimiCodeHarnessID harnessapi.ID = "kimi_code"

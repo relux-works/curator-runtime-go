@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/interactiverun"
-	"github.com/relux-works/haligward-pantheon/pkg/runtimecatalog"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/interactiverun"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 func writeStubBinaries(t *testing.T) (string, []string) {
@@ -355,7 +355,7 @@ func TestBuildInteractiveRunRefusals(t *testing.T) {
 		}
 		// Operator catalog.toml effort extension on an existing model is honored.
 		opHome := t.TempDir()
-		operatorDir := filepath.Join(opHome, ".haligward")
+		operatorDir := filepath.Join(opHome, ".curator")
 		if err := os.MkdirAll(operatorDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -384,7 +384,7 @@ func TestBuildInteractiveRunRefusals(t *testing.T) {
 		}); !errors.Is(err, vendorplugin.ErrEffortNotInVocabulary) || len(res.Argv) != 0 {
 			t.Fatalf("operator catalog should still refuse undeclared effort: res=%+v err=%v", res, err)
 		}
-		legacy := filepath.Join(opHome, ".curator")
+		legacy := filepath.Join(opHome, ".haligward")
 		if err := os.Mkdir(legacy, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -393,7 +393,7 @@ func TestBuildInteractiveRunRefusals(t *testing.T) {
 		}
 		_, err := interactiverun.Build(ctx, interactiverun.Request{EnvID: "codex", Model: "astra", Effort: "minimal", Env: opEnv})
 		var refusal *runtimecatalog.Refusal
-		if !errors.As(err, &refusal) || refusal.Subject != "legacy_curator_catalog_present" {
+		if !errors.As(err, &refusal) || refusal.Subject != "legacy_haligward_catalog_present" {
 			t.Fatalf("legacy conflict with valid catalog: %v", err)
 		}
 		// Operator-declared future model not yet in compiled catalog still passes through.
@@ -415,7 +415,7 @@ func TestBuildClaudeCatalogWindow(t *testing.T) {
 		t.Run(fmt.Sprint(window), func(t *testing.T) {
 			bin, _ := writeStubBinaries(t)
 			home := t.TempDir()
-			dir := filepath.Join(home, ".haligward")
+			dir := filepath.Join(home, ".curator")
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}

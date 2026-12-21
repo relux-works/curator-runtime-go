@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/gatewayadmission"
-	"github.com/relux-works/haligward-pantheon/pkg/providerlimits"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/gatewayadmission"
+	"github.com/relux-works/curator-runtime-go/pkg/providerlimits"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 func gatewaySuppressCanonical(t *testing.T, store *providerlimits.Store, home string) {

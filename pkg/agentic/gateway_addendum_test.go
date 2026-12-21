@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/gatewayadmission"
-	"github.com/relux-works/haligward-pantheon/pkg/runtimecatalog"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/gatewayadmission"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 // The launcher's sorted-name/token-last environment and a shuffled copy pass; duplicate ordinary names refuse.

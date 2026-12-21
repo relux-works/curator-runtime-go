@@ -218,7 +218,7 @@ func TestReworkPeekKeysMemoOnHomePaths(t *testing.T) {
 	if got := Peek(); !got.Absent || got.Err != nil {
 		t.Fatalf("first home should be absent: %+v", got)
 	}
-	curatorDir := filepath.Join(second, ".haligward")
+	curatorDir := filepath.Join(second, ".curator")
 	if err := os.MkdirAll(curatorDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestPeekRefusesLegacyConfigBeforeCacheLookup(t *testing.T) {
 				home := t.TempDir()
 				t.Setenv("HOME", home)
 				if initial == "configured" {
-					dir := filepath.Join(home, ".haligward")
+					dir := filepath.Join(home, ".curator")
 					if err := os.Mkdir(dir, 0o700); err != nil {
 						t.Fatal(err)
 					}
@@ -404,7 +404,7 @@ func TestPeekRefusesLegacyConfigBeforeCacheLookup(t *testing.T) {
 				if got := Peek(); got.Err != nil || got.Absent != (initial == "absent") {
 					t.Fatalf("cache warmup: %+v", got)
 				}
-				legacy := filepath.Join(home, ".curator")
+				legacy := filepath.Join(home, ".haligward")
 				if err := os.Mkdir(legacy, 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -414,7 +414,7 @@ func TestPeekRefusesLegacyConfigBeforeCacheLookup(t *testing.T) {
 					t.Fatal(err)
 				}
 				ref := requireRefusal(t, Peek().Err, ErrConflicting, RefusalConflicting)
-				if ref.File != file || ref.Subject != "legacy_curator_config_present" {
+				if ref.File != file || ref.Subject != "legacy_haligward_config_present" {
 					t.Fatalf("unexpected legacy refusal %+v", ref)
 				}
 				requireSanitized(t, ref, home)

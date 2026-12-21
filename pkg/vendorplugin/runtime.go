@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/internal/ident"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/plugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/benchdata"
+	"github.com/relux-works/curator-runtime-go/internal/ident"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/plugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/benchdata"
 )
 
 // RuntimeID is the stable identifier of a declared (agentic system × vendor)

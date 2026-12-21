@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/quotatest"
-	"github.com/relux-works/haligward-pantheon/pkg/providerquota"
+	"github.com/relux-works/curator-runtime-go/internal/quotatest"
+	"github.com/relux-works/curator-runtime-go/pkg/providerquota"
 )
 
 func quotaEnvelope(t *testing.T, text string, turns int, api float64) []byte {

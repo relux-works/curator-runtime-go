@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/benchdata"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/benchdata"
 )
 
 // Explicit Fable 5.2 plans use the declared recommendation when effort is absent,

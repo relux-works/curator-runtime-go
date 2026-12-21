@@ -5,13 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
-	"github.com/relux-works/haligward-pantheon/internal/quotatest"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/agy"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/muse"
-	"github.com/relux-works/haligward-pantheon/pkg/providerquota"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/internal/quotatest"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/agy"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/muse"
+	"github.com/relux-works/curator-runtime-go/pkg/providerquota"
 )
 
 func TestRound2PlansRefuseProtectedSymlink(t *testing.T) {

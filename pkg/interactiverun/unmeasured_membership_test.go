@@ -9,10 +9,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/internal/unmeasured"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/moonshot"
+	"github.com/relux-works/curator-runtime-go/internal/unmeasured"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/moonshot"
 )
 
 func TestFullRegistryUnmeasuredMembershipIncludingMoonshot(t *testing.T) {

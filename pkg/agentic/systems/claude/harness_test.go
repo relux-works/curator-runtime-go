@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 )
 
 func claudeHarnessContext(t *testing.T, platform string, scope harnessapi.Scope) harnessapi.Context {

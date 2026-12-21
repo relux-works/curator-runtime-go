@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/harnessvalue"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessvalue"
 )
 
 func TestImmutableProbeSpec(t *testing.T) {

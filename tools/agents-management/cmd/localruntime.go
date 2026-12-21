@@ -7,8 +7,8 @@ import (
 	"io"
 	"sort"
 
-	"github.com/relux-works/haligward-pantheon/pkg/localruntime"
-	localmodels "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/local-models"
+	"github.com/relux-works/curator-runtime-go/pkg/localruntime"
+	localmodels "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/local-models"
 	"github.com/spf13/cobra"
 )
 

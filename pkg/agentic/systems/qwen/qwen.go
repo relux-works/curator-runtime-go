@@ -40,8 +40,8 @@ package qwen
 import (
 	"fmt"
 
-	"github.com/relux-works/haligward-pantheon/internal/mcpjson"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/internal/mcpjson"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // systemID is this plugin's identity.

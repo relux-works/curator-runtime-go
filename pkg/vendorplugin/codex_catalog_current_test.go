@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
-	_ "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/openai"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
+	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/openai"
 )
 
 // This compatibility table proves the current Codex catalog's model ids are

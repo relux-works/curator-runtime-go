@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/relux-works/haligward-pantheon/internal/unmeasured"
+	"github.com/relux-works/curator-runtime-go/internal/unmeasured"
 )
 
 func main() {

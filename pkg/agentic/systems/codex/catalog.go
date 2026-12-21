@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/internal/catalogfile"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
+	"github.com/relux-works/curator-runtime-go/internal/catalogfile"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 )
 
 // catalogConfigKey is the top-level config.toml key carrying the catalog path.

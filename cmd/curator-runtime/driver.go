@@ -10,13 +10,13 @@ import (
 	"io"
 	"strings"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude"
-	claudedriver "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude/sessiondriver"
-	"github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex"
-	codexdriver "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex/sessiondriver"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessregistry"
-	"github.com/relux-works/haligward-pantheon/pkg/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude"
+	claudedriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex"
+	codexdriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessregistry"
+	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 )
 
 type driverCommand struct {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	localmodels "github.com/relux-works/haligward-pantheon/pkg/vendorplugin/vendors/local-models"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	localmodels "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/local-models"
 )
 
 // Both engine readers and the public preflight/import paths accept absent/1

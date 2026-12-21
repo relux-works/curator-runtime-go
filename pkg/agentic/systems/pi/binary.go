@@ -1,7 +1,7 @@
 package pi
 
 import (
-	"github.com/relux-works/haligward-pantheon/internal/launchenv"
+	"github.com/relux-works/curator-runtime-go/internal/launchenv"
 )
 
 // executableName is the retained native Pi worker binary.

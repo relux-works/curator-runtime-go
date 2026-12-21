@@ -1,4 +1,4 @@
-// Command haligward-pantheon exposes Haligward Pantheon's closed
+// Command curator-runtime exposes Curator Runtime's closed
 // runtime-provider/v1 JSON CLI wire contract so external consumers (profile
 // managers, supervised session hosts, seat tools) interact strictly across a
 // versioned subprocess boundary without Go module coupling.
@@ -17,23 +17,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/pkg/agentic"
-	claudedriver "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/claude/sessiondriver"
-	codexdriver "github.com/relux-works/haligward-pantheon/pkg/agentic/systems/codex/sessiondriver"
-	"github.com/relux-works/haligward-pantheon/pkg/capabilitydrift"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessapi"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessregistry"
-	"github.com/relux-works/haligward-pantheon/pkg/harnessvalue"
-	"github.com/relux-works/haligward-pantheon/pkg/interactiverun"
-	"github.com/relux-works/haligward-pantheon/pkg/launchspec"
-	"github.com/relux-works/haligward-pantheon/pkg/runtimecatalog"
-	"github.com/relux-works/haligward-pantheon/pkg/sessiondriver"
-	"github.com/relux-works/haligward-pantheon/pkg/vendorplugin"
+	"github.com/relux-works/curator-runtime-go/pkg/agentic"
+	claudedriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude/sessiondriver"
+	codexdriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/capabilitydrift"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessregistry"
+	"github.com/relux-works/curator-runtime-go/pkg/harnessvalue"
+	"github.com/relux-works/curator-runtime-go/pkg/interactiverun"
+	"github.com/relux-works/curator-runtime-go/pkg/launchspec"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
+	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
 
 const (
 	protocolVersion = "runtime-provider/v1"
-	providerName    = "haligward-pantheon"
+	providerName    = "curator-runtime"
 	maxInputBytes   = 256 * 1024
 )
 
@@ -54,7 +54,7 @@ func main() {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		_, _ = fmt.Fprintln(stdout, "haligward-pantheon (runtime-provider/v1): capabilities | drift | home-plan | launch-compile | driver | version")
+		_, _ = fmt.Fprintln(stdout, "curator-runtime (runtime-provider/v1): capabilities | drift | home-plan | launch-compile | driver | version")
 		return 0
 	}
 	switch args[0] {
@@ -621,7 +621,7 @@ func cmdLaunchCompile(args []string, stdin io.Reader, stdout io.Writer) int {
 		var refusal *runtimecatalog.Refusal
 		if errors.As(err, &refusal) {
 			code := "catalog_" + string(refusal.Kind)
-			if refusal.Kind == runtimecatalog.RefusalConflicting && refusal.Subject == "legacy_curator_catalog_present" {
+			if refusal.Kind == runtimecatalog.RefusalConflicting && refusal.Subject == "legacy_haligward_catalog_present" {
 				code = refusal.Subject
 			}
 			_ = writeJSON(stdout, errorEnvelope{Protocol: protocolVersion, Error: apiError{

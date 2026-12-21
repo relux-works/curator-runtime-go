@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/execfixture"
-	"github.com/relux-works/haligward-pantheon/pkg/providerlimits"
-	"github.com/relux-works/haligward-pantheon/pkg/providerquota"
+	"github.com/relux-works/curator-runtime-go/internal/execfixture"
+	"github.com/relux-works/curator-runtime-go/pkg/providerlimits"
+	"github.com/relux-works/curator-runtime-go/pkg/providerquota"
 )
 
 func Context(t *testing.T, runtime string, hasHome bool) providerquota.ParseContext {

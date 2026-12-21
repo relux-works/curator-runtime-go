@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/relux-works/haligward-pantheon/internal/provideridentity"
+	"github.com/relux-works/curator-runtime-go/internal/provideridentity"
 )
 
 const SchemaVersion = 1
