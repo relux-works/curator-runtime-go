@@ -34,6 +34,18 @@ import (
 	_ "github.com/relux-works/curator-runtime-go/pkg/vendorplugin/vendors/openai"
 )
 
+// ExternalVendorModel carries validated model metadata declared by an
+// external vendor plugin (SPEC-004 Quadrant 2) so interactiverun.Build enforces
+// exact effort support ("none"|"optional"|"required") and vocabulary through
+// the owning built-in harness planner without consulting the built-in catalog.
+type ExternalVendorModel struct {
+	ID                  string
+	AliasOf             string
+	ContextWindowTokens int
+	EffortSupport       string // "none", "optional", or "required"
+	EffortVocabulary    []string
+}
+
 // Request describes a harness-neutral interactive launch to plan via Curator Runtime.
 type Request struct {
 	// EnvID is a Curator environment ID, alias, or canonical agentic SystemID.
@@ -68,6 +80,15 @@ type Request struct {
 	// Registry optionally overrides the built-in system registry (intended for
 	// tests or callers with custom system registrations).
 	Registry *agentic.Registry
+	// PermissionsPolicy carries authoritative effective permission posture and
+	// lock state independently of Context.
+	PermissionsPolicy *agentic.PermissionsPolicy
+	// ExternalVendorModel supplies validated external-vendor model metadata for
+	// Quadrant 2 launches (external vendor x built-in harness).
+	ExternalVendorModel *ExternalVendorModel
+	// ExternalProvider carries a validated external vendor endpoint and overlay
+	// into the owning built-in harness planner (Quadrant 2).
+	ExternalProvider *agentic.ExternalProviderOverlay
 }
 
 // ErrPermissionLocked is returned when an operator requests yolo permission
@@ -81,6 +102,7 @@ type Result struct {
 	Argv           []string
 	Env            []string
 	EnvOverlay     map[string]string
+	EnvUnset       []string
 	Home           string
 	ToolRelease    string
 	PermissionMode agentic.PermissionMode
@@ -109,7 +131,48 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		effort = ""
 	}
 	model := agentic.Model{ID: modelID}
-	if reg == agentic.Default {
+	if req.ExternalVendorModel != nil {
+		if idErr != nil {
+			return Result{}, idErr
+		}
+		if !ok {
+			return Result{}, fmt.Errorf("%w: %s", agentic.ErrUnknownSystem, systemID)
+		}
+		transport := sys.Capabilities().EffortTransport
+		ext := req.ExternalVendorModel
+		model.AliasOf = strings.TrimSpace(ext.AliasOf)
+		model.ContextWindowTokens = ext.ContextWindowTokens
+		switch ext.EffortSupport {
+		case "none":
+			if effort != "" {
+				return Result{}, fmt.Errorf("%w: external model %q does not support reasoning effort %q", vendorplugin.ErrEffortNotInVocabulary, modelID, effort)
+			}
+			model.Effort = agentic.EffortSupportNone
+		case "required":
+			if effort == "" {
+				return Result{}, fmt.Errorf("%w: external model %q requires reasoning effort", agentic.ErrEffortMissing, modelID)
+			}
+			if transport == agentic.EffortTransportNone {
+				return Result{}, fmt.Errorf("%w: %s cannot transport effort for external model %q", agentic.ErrEffortNotTransportable, systemID, modelID)
+			}
+			if !slices.Contains(ext.EffortVocabulary, effort) {
+				return Result{}, fmt.Errorf("%w: effort %q is not in external model %q vocabulary %v", vendorplugin.ErrEffortNotInVocabulary, effort, modelID, ext.EffortVocabulary)
+			}
+			model.Effort = agentic.EffortSupportRequired
+		case "optional":
+			if effort != "" {
+				if transport == agentic.EffortTransportNone {
+					return Result{}, fmt.Errorf("%w: %s cannot transport effort %q for external model %q", agentic.ErrEffortNotTransportable, systemID, effort, modelID)
+				}
+				if !slices.Contains(ext.EffortVocabulary, effort) {
+					return Result{}, fmt.Errorf("%w: effort %q is not in external model %q vocabulary %v", vendorplugin.ErrEffortNotInVocabulary, effort, modelID, ext.EffortVocabulary)
+				}
+			}
+			model.Effort = agentic.EffortSupportNone
+		default:
+			return Result{}, fmt.Errorf("%w: invalid external effort_support %q", vendorplugin.ErrEffortNotInVocabulary, ext.EffortSupport)
+		}
+	} else if reg == agentic.Default {
 		transport := agentic.EffortTransportNone
 		if ok {
 			transport = sys.Capabilities().EffortTransport
@@ -129,7 +192,15 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %s", agentic.ErrUnknownSystem, systemID)
 	}
 
-	effectivePerm, permErr := resolveEffectivePermission(req.PermissionMode, req.Context)
+	effectivePerm, permErr := resolveEffectivePermission(req.PermissionMode, req.Context, req.PermissionsPolicy)
+	if permErr == nil && req.PermissionsPolicy != nil {
+		polMode, err := req.PermissionsPolicy.Mode.Resolve()
+		if err != nil {
+			permErr = err
+		} else if req.PermissionsPolicy.Locked && polMode == agentic.PermissionModeNative && effectivePerm == agentic.PermissionModeYolo {
+			return Result{}, fmt.Errorf("%w: locked to %s", ErrPermissionLocked, polMode)
+		}
+	}
 	if permErr == nil && req.Context != nil && req.Context.Permissions != nil && req.Context.Permissions.Locked && effectivePerm == agentic.PermissionModeYolo {
 		return Result{}, fmt.Errorf("%w: locked to %s", ErrPermissionLocked, req.Context.Permissions.Mode)
 	}
@@ -183,6 +254,8 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		InteractiveSession: agentic.InteractiveSession{Continue: req.Continue, ResumeID: strings.TrimSpace(req.ResumeID)},
 		NativeArgs:         append([]string(nil), req.NativeArgs...),
 		Env:                append([]string(nil), req.Env...),
+		ExternalProvider:   req.ExternalProvider,
+		PermissionsPolicy:  req.PermissionsPolicy,
 	}
 	if supportsCuratorCtx {
 		launchReq.Context = req.Context
@@ -210,6 +283,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		Argv:           append([]string(nil), plan.Argv...),
 		Env:            childEnv,
 		EnvOverlay:     computeEnvOverlay(req.Env, childEnv, req.Context),
+		EnvUnset:       append([]string(nil), plan.EnvUnset...),
 		Home:           home,
 		ToolRelease:    toolRelease,
 		PermissionMode: finalPerm,
@@ -272,7 +346,7 @@ func fragmentHome(frag *agentic.CuratorContext) string {
 	return ""
 }
 
-func resolveEffectivePermission(requested agentic.PermissionMode, frag *agentic.CuratorContext) (agentic.PermissionMode, error) {
+func resolveEffectivePermission(requested agentic.PermissionMode, frag *agentic.CuratorContext, policy *agentic.PermissionsPolicy) (agentic.PermissionMode, error) {
 	if !requested.IsZero() {
 		return requested.Resolve()
 	}
@@ -283,6 +357,9 @@ func resolveEffectivePermission(requested agentic.PermissionMode, frag *agentic.
 		case agentic.CuratorPermissionNative:
 			return agentic.PermissionModeNative, nil
 		}
+	}
+	if policy != nil && !policy.Mode.IsZero() {
+		return policy.Mode.Resolve()
 	}
 	return agentic.PermissionModeNative, nil
 }

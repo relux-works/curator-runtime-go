@@ -37,7 +37,8 @@ type Plan struct {
 	Mode    LaunchMode
 	Binary  string
 	Argv    []string
-	Env     []string
+	Env      []string
+	EnvUnset []string `json:"-"`
 	Stdin   StdinPayload
 	WorkDir string
 	Home    string
@@ -492,6 +493,34 @@ func buildPlan(r *Registry, req LaunchRequest, mode LaunchMode, owned *[]string)
 	if _, err := req.PermissionMode.Resolve(); err != nil {
 		return Plan{}, fmt.Errorf("agentic: building plan for %s: %w", id, err)
 	}
+	if req.PermissionsPolicy != nil {
+		if _, err := req.PermissionsPolicy.Mode.Resolve(); err != nil {
+			return Plan{}, fmt.Errorf("agentic: %s permission policy invalid: %w", id, err)
+		}
+		polMode := PermissionMode(strings.TrimSpace(string(req.PermissionsPolicy.Mode)))
+		if polMode == "" {
+			polMode = PermissionModeNative
+		}
+		reqMode := PermissionMode(strings.TrimSpace(string(req.PermissionMode)))
+		if reqMode == "" {
+			reqMode = PermissionModeNative
+		}
+		if req.PermissionsPolicy.Locked && polMode == PermissionModeNative && reqMode == PermissionModeYolo {
+			return Plan{}, fmt.Errorf("%w: locked to %s", ErrPermissionPolicyLocked, polMode)
+		}
+	}
+	if req.ExternalProvider != nil {
+		if err := ValidateExternalProviderOverlay(req.ExternalProvider); err != nil {
+			return Plan{}, fmt.Errorf("agentic: %s external provider overlay invalid: %w", id, err)
+		}
+		validator, supported := sys.(ExternalProviderValidator)
+		if !supported {
+			return Plan{}, fmt.Errorf("%w: %s", ErrExternalProviderUnsupported, id)
+		}
+		if err := validator.ValidateExternalProvider(req, mode); err != nil {
+			return Plan{}, fmt.Errorf("agentic: %s rejected external provider overlay: %w", id, err)
+		}
+	}
 	if mode != LaunchModeInteractive && !req.PermissionMode.IsZero() {
 		return Plan{}, fmt.Errorf("%w: %s carries permission mode %q in %s mode; the member is valid only for interactive launches",
 			ErrPermissionModeNotInteractive, id, strings.TrimSpace(string(req.PermissionMode)), mode)
@@ -739,12 +768,21 @@ func buildPlan(r *Registry, req LaunchRequest, mode LaunchMode, owned *[]string)
 		home = caps.DefaultHome
 	}
 
+	var envUnset []string
+	if unsetProvider, ok := sys.(EnvUnsetProvider); ok {
+		envUnset = mergeEnvUnset(envUnset, unsetProvider.MandatoryEnvUnset())
+	}
+	if req.ExternalProvider != nil && len(req.ExternalProvider.EnvUnset) > 0 {
+		envUnset = mergeEnvUnset(envUnset, req.ExternalProvider.EnvUnset)
+	}
+
 	plan := Plan{
 		System:                   id,
 		Mode:                     mode,
 		Binary:                   binary,
 		Argv:                     argv,
 		Env:                      env,
+		EnvUnset:                 envUnset,
 		Stdin:                    stdin,
 		WorkDir:                  req.WorkDir,
 		Home:                     home,

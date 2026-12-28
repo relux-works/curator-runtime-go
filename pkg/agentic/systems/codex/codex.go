@@ -35,6 +35,7 @@ package codex
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/relux-works/curator-network-profiles/pkg/binding"
@@ -202,6 +203,20 @@ func (*System) ChildEnv(parent []string, req agentic.LaunchRequest) ([]string, e
 		tempDir = validated
 	}
 	env := childEnv(parent, req)
+	if ep := req.ExternalProvider; ep != nil {
+		for _, k := range ep.EnvUnset {
+			env = agentic.UnsetEnvValue(env, k)
+		}
+		keys := make([]string, 0, len(ep.Env))
+		for k := range ep.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			env = agentic.SetEnvValue(env, k, ep.Env[k])
+		}
+		env = filterRuntimeEnv(env)
+	}
 	if req.LocalProvider != nil {
 		var home string
 

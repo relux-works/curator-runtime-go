@@ -101,3 +101,9 @@ func (*Vendor) Availability(vendorplugin.AvailabilityQuery) (vendorplugin.Availa
 func (*Vendor) Spawn(sc vendorplugin.SpawnContext) (agentic.LaunchRequest, error) {
 	return vendorplugin.PassthroughLaunch(sc), nil
 }
+
+// WireProtocol declares Anthropic's primary wire protocol family for external harness composition.
+func (*Vendor) WireProtocol() string { return "anthropic_messages" }
+
+// DefaultAuthEnv declares Anthropic's canonical credential environment variable name.
+func (*Vendor) DefaultAuthEnv() string { return "ANTHROPIC_API_KEY" }

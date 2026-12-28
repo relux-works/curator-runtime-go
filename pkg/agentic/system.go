@@ -829,6 +829,15 @@ type LaunchRequest struct {
 	// ErrParameterNotInteractive; combining Continue and ResumeID refuses with
 	// ErrSessionResumeInvalid.
 	InteractiveSession InteractiveSession
+
+	// ExternalProvider carries a validated external vendor endpoint and
+	// non-secret overlay into a supporting built-in harness planner (SPEC-004 Q2).
+	ExternalProvider *ExternalProviderOverlay
+
+	// PermissionsPolicy carries authoritative effective permission posture and
+	// lock state independently of CuratorContext so locked-native refusals apply
+	// uniformly across built-in and external-vendor launches.
+	PermissionsPolicy *PermissionsPolicy
 }
 
 // InteractiveSession expresses harness-neutral interactive session continuation.

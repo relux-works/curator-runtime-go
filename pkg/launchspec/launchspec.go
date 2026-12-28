@@ -143,13 +143,16 @@ type Overrides struct {
 // CompileOptions supplies runtime context when compiling a LaunchSpec into a
 // concrete interactiverun.Result.
 type CompileOptions struct {
-	Home        string
-	FallbackCwd string
-	Context     *agentic.CuratorContext
-	Env         []string
-	NativeArgs  []string
-	ToolRelease string
-	Registry    *agentic.Registry
+	Home                string
+	FallbackCwd         string
+	Context             *agentic.CuratorContext
+	Env                 []string
+	NativeArgs          []string
+	ToolRelease         string
+	Registry            *agentic.Registry
+	PermissionsPolicy   *agentic.PermissionsPolicy
+	ExternalVendorModel *interactiverun.ExternalVendorModel
+	ExternalProvider    *agentic.ExternalProviderOverlay
 }
 
 // ValidateSeatName rejects empty, oversized, or path-traversing seat names.
@@ -233,8 +236,9 @@ func (s LaunchSpec) HasTag(tag string) bool {
 	return false
 }
 
-// Validate enforces the closed LaunchSpec contract.
-func (s LaunchSpec) Validate() error {
+// ValidateCommon enforces all closed LaunchSpec contract invariants shared by
+// both built-in harnesses and registered external harness plugins.
+func (s LaunchSpec) ValidateCommon() error {
 	n := s.Normalize()
 	if n.Version != CurrentVersion {
 		return fmt.Errorf("%w: unsupported version %q (want %q)", ErrInvalidSpec, n.Version, CurrentVersion)
@@ -244,9 +248,6 @@ func (s LaunchSpec) Validate() error {
 	}
 	if n.Harness == "" {
 		return fmt.Errorf("%w: harness is required", ErrInvalidSpec)
-	}
-	if _, err := agentic.NormalizeSystemID(agentic.CanonicalSystemID(n.Harness)); err != nil {
-		return fmt.Errorf("%w: invalid harness %q: %v", ErrInvalidSpec, n.Harness, err)
 	}
 	if n.Permissions != "" {
 		if _, err := agentic.PermissionMode(n.Permissions).Resolve(); err != nil {
@@ -284,6 +285,18 @@ func (s LaunchSpec) Validate() error {
 	}
 	if err := validateAttachments(s.Attachments); err != nil {
 		return err
+	}
+	return nil
+}
+
+// Validate enforces the closed LaunchSpec contract for built-in harnesses.
+func (s LaunchSpec) Validate() error {
+	if err := s.ValidateCommon(); err != nil {
+		return err
+	}
+	n := s.Normalize()
+	if _, err := agentic.NormalizeSystemID(agentic.CanonicalSystemID(n.Harness)); err != nil {
+		return fmt.Errorf("%w: invalid harness %q: %v", ErrInvalidSpec, n.Harness, err)
 	}
 	return nil
 }
@@ -516,9 +529,12 @@ func Compile(ctx context.Context, spec LaunchSpec, rt *RuntimeSnapshot, opts Com
 		ResumeID:       resumeID,
 		NativeArgs:     nativeArgs,
 		Context:        opts.Context,
-		Env:            opts.Env,
-		ToolRelease:    opts.ToolRelease,
-		Registry:       opts.Registry,
+		Env:                 opts.Env,
+		ToolRelease:         opts.ToolRelease,
+		Registry:            opts.Registry,
+		PermissionsPolicy:   opts.PermissionsPolicy,
+		ExternalVendorModel: opts.ExternalVendorModel,
+		ExternalProvider:    opts.ExternalProvider,
 	})
 }
 

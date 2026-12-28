@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -508,6 +510,84 @@ func TestLaunchCompileMoonshotKimiNoEffort(t *testing.T) {
 			if code != 0 || result.System != "kimi" || !slices.Equal(result.Argv, []string{"--model", "kimi-code/k3-256k"}) {
 				t.Fatalf("%s effort %q: exit %d, output %s", name, effort, code, out.String())
 			}
+		}
+	}
+}
+
+func TestCapabilitiesExternalHarnessTargetedPluginCheckAndLockedNative(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.Chmod(dir, 0o700)
+	curHome := filepath.Join(dir, ".curator")
+	binDir := filepath.Join(dir, "bin")
+	_ = os.MkdirAll(curHome, 0o700)
+	_ = os.MkdirAll(binDir, 0o700)
+	_ = os.WriteFile(filepath.Join(binDir, "codex"), []byte("#!/bin/sh\necho codex 0.179.0\n"), 0o700)
+	targetCLI := filepath.Join(binDir, "ext-cli")
+	_ = os.WriteFile(targetCLI, []byte("#!/bin/sh\necho ok\n"), 0o700)
+
+	hScript := fmt.Sprintf("#!/bin/sh\nread -r req\ncase \"$req\" in\n  *'\"op\":\"manifest\"'*) printf '{\"protocol\":\"curator-harness-plugin/v1\",\"op\":\"manifest\",\"ok\":true,\"result\":{\"id\":\"example-cli\",\"display_name\":\"Example\",\"version\":\"1.0.0\",\"supported_wire_protocols\":[\"openai_responses\"],\"supported_modes\":[\"interactive\"],\"effort_transport\":\"flag\",\"capabilities\":[\"interactive\"]}}\\n' ;;\n  *) printf '{\"protocol\":\"curator-harness-plugin/v1\",\"op\":\"probe\",\"ok\":true,\"result\":{\"available\":true,\"status\":\"ready\",\"binary\":\"%s\"}}\\n' ;;\nesac\n", targetCLI)
+	hBin := filepath.Join(dir, "h-plug")
+	_ = os.WriteFile(hBin, []byte(hScript), 0o700)
+	hSum := sha256.Sum256([]byte(hScript))
+
+	sentinel := filepath.Join(dir, "untouched.flag")
+	vScript := fmt.Sprintf("#!/bin/sh\ntouch %q\nprintf '{\"protocol\":\"curator-vendor-plugin/v1\",\"op\":\"manifest\",\"ok\":true,\"result\":{\"id\":\"other-vendor\",\"display_name\":\"Other\",\"version\":\"1.0.0\",\"wire_protocols\":[\"openai_responses\"],\"compatible_harnesses\":[\"codex_cli\"],\"models\":[{\"id\":\"m1\",\"wire_protocol\":\"openai_responses\",\"effort_support\":\"none\"}],\"supports_usage\":false}}\\n'\n", sentinel)
+	vBin := filepath.Join(dir, "v-plug")
+	_ = os.WriteFile(vBin, []byte(vScript), 0o700)
+	vSum := sha256.Sum256([]byte(vScript))
+
+	cfgRaw, _ := json.Marshal(map[string]any{
+		"schema_version": 12,
+		"plugins": map[string]any{
+			"vendors":   map[string]any{"other-vendor": map[string]any{"binary": vBin, "sha256": hex.EncodeToString(vSum[:])}},
+			"harnesses": map[string]any{"example-cli": map[string]any{"binary": hBin, "sha256": hex.EncodeToString(hSum[:])}},
+		},
+	})
+	_ = os.WriteFile(filepath.Join(curHome, "config.json"), cfgRaw, 0o600)
+
+	// 1. capabilities --harness example-cli --curator-home <home> MUST succeed and return external_harnesses
+	var out, errBuf bytes.Buffer
+	code := run([]string{"capabilities", "--harness", "example-cli", "--curator-home", curHome}, strings.NewReader(""), &out, &errBuf)
+	if code != 0 || !strings.Contains(out.String(), `"example-cli"`) {
+		t.Fatalf("capabilities --harness example-cli failed: exit=%d out=%s", code, out.String())
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("capabilities --harness example-cli must not probe unrelated vendor plugin")
+	}
+
+	// 2. plugin-check --kind harness --id example-cli probes ONLY example-cli (sentinel untouched!)
+	out.Reset()
+	code = run([]string{"plugin-check", "--curator-home", curHome, "--kind", "harness", "--id", "example-cli"}, strings.NewReader(""), &out, &errBuf)
+	if code != 0 || !strings.Contains(out.String(), `"healthy":true`) {
+		t.Fatalf("targeted plugin-check failed: exit=%d out=%s", code, out.String())
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("targeted plugin-check must not probe unselected vendor plugin")
+	}
+
+	// 3. launch-compile locked-native refusal on BOTH Q1 and Q2 returns code=="permission_locked"
+	for _, tc := range []struct {
+		name  string
+		model string
+	}{
+		{"Q1", "gpt-6-luna"},
+		{"Q2", "other-vendor/m1"},
+	} {
+		out.Reset()
+		reqBytes, _ := json.Marshal(launchCompileRequest{
+			EnvID:                "codex_cli",
+			Model:                tc.model,
+			PermissionMode:       "yolo",
+			CuratorHome:          curHome,
+			EffectivePermissions: &effectivePermissionsDTO{Mode: "native", Locked: true},
+			ToolRelease:          "0.179.0",
+			Env:                  []string{"PATH=" + binDir + ":/usr/bin:/bin", "HOME=" + dir},
+		})
+		code = run([]string{"launch-compile"}, bytes.NewReader(reqBytes), &out, &errBuf)
+		var got errorEnvelope
+		_ = json.Unmarshal(out.Bytes(), &got)
+		if code != 1 || got.Error.Code != "permission_locked" {
+			t.Fatalf("%s locked-native expected permission_locked, exit=%d out=%s", tc.name, code, out.String())
 		}
 	}
 }

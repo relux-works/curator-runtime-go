@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"sort"
 	"strconv"
 
 	"github.com/relux-works/curator-runtime-go/pkg/agentic"
@@ -122,7 +123,25 @@ const autoCompactWindowEnv = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 // Prompt suggestions are a plugin-owned literal: the override replaces every
 // inherited entry, including true, rather than using a caller-selected default.
 func childEnv(parent []string, req agentic.LaunchRequest) []string {
-	env := agentic.WithRunContext(filterRuntimeEnv(parent), req)
+	base := parent
+	if ep := req.ExternalProvider; ep != nil {
+		for _, k := range ep.EnvUnset {
+			base = agentic.UnsetEnvValue(base, k)
+		}
+		keys := make([]string, 0, len(ep.Env))
+		for k := range ep.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			base = agentic.SetEnvValue(base, k, ep.Env[k])
+		}
+		base = agentic.SetEnvValue(base, "ANTHROPIC_BASE_URL", ep.BaseURL)
+		if hdrs := formatAnthropicCustomHeaders(ep.HTTPHeaders); hdrs != "" {
+			base = agentic.SetEnvValue(base, "ANTHROPIC_CUSTOM_HEADERS", hdrs)
+		}
+	}
+	env := agentic.WithRunContext(filterRuntimeEnv(base), req)
 	env = agentic.SetEnvValue(env, "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false")
 	if req.Model.ContextWindowTokens > 0 {
 		env = agentic.SetEnvValue(env, autoCompactWindowEnv, strconv.Itoa(req.Model.ContextWindowTokens))

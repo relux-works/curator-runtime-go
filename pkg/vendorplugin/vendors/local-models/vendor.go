@@ -58,3 +58,9 @@ func (*Vendor) ID() vendorplugin.VendorID { return VendorID }
 func (v *Vendor) Models() []vendorplugin.Model {
 	return vendorplugin.CloneModels(buildModels(v.cfg))
 }
+
+// WireProtocol declares local-models' wire protocol family for external harness composition.
+func (*Vendor) WireProtocol() string { return "openai_responses" }
+
+// DefaultAuthEnv declares no mandatory credential env var for local loopback engines.
+func (*Vendor) DefaultAuthEnv() string { return "" }

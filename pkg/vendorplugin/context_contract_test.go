@@ -64,6 +64,8 @@ func TestSpawnRequestLaunchContextASTInventory(t *testing.T) {
 		"Runtime": "resolved runtime identity", "Vendor": "resolved broker identity",
 		"DefaultModel":       "interactiverun default-model opt-in; direct agentic.BuildPlan input",
 		"InteractiveSession": "interactiverun continue/resume session control; direct agentic.BuildPlan input",
+		"ExternalProvider":   "external vendor plugin overlay; direct agentic.BuildPlan input (SPEC-004 Q2)",
+		"PermissionsPolicy":  "authoritative host permissions lock policy; direct agentic.BuildPlan input (SPEC-005)",
 	}
 	count := 0
 	ast.Inspect(source, func(n ast.Node) bool {

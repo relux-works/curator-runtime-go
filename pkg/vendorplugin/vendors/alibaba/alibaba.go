@@ -77,3 +77,9 @@ func (*Vendor) Availability(vendorplugin.AvailabilityQuery) (vendorplugin.Availa
 func (*Vendor) Spawn(sc vendorplugin.SpawnContext) (agentic.LaunchRequest, error) {
 	return vendorplugin.PassthroughLaunch(sc), nil
 }
+
+// WireProtocol declares Alibaba's wire protocol family for external harness composition.
+func (*Vendor) WireProtocol() string { return "openai_chat" }
+
+// DefaultAuthEnv declares Alibaba's canonical credential environment variable name.
+func (*Vendor) DefaultAuthEnv() string { return "DASHSCOPE_API_KEY" }

@@ -238,6 +238,9 @@ func Args(req agentic.LaunchRequest, mode agentic.LaunchMode) ([]string, error) 
 	if err := New().ValidateManagedLaunch(req, mode); err != nil {
 		return nil, err
 	}
+	if err := New().ValidateExternalProvider(req, mode); err != nil {
+		return nil, fmt.Errorf("codex: external provider invalid: %w", err)
+	}
 	if target := req.CodexRemoteClient; target != nil {
 		args := []string{"--remote", target.Endpoint, "resume", target.ThreadID}
 		return append(args, req.NativeArgs...), nil
@@ -365,6 +368,9 @@ func Args(req agentic.LaunchRequest, mode agentic.LaunchMode) ([]string, error) 
 			if b.SupportsStandaloneWebSearch {
 				args = append(args, "-c", gatewayStandaloneSearchFeature)
 			}
+		}
+		if ep := req.ExternalProvider; ep != nil {
+			args = append(args, renderExternalProviderArgs(ep)...)
 		}
 		args = appendContextConfigOverrides(args, context)
 		args = append(args, fileServerPairs...)

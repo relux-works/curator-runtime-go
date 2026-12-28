@@ -13,19 +13,23 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 	claudedriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude/sessiondriver"
 	codexdriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/codex/sessiondriver"
 	"github.com/relux-works/curator-runtime-go/pkg/capabilitydrift"
+	"github.com/relux-works/curator-runtime-go/pkg/extplugin"
 	"github.com/relux-works/curator-runtime-go/pkg/harnessapi"
 	"github.com/relux-works/curator-runtime-go/pkg/harnessregistry"
 	"github.com/relux-works/curator-runtime-go/pkg/harnessvalue"
 	"github.com/relux-works/curator-runtime-go/pkg/interactiverun"
 	"github.com/relux-works/curator-runtime-go/pkg/launchspec"
+	"github.com/relux-works/curator-runtime-go/pkg/pluginsdk"
 	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
 	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
@@ -54,7 +58,7 @@ func main() {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		_, _ = fmt.Fprintln(stdout, "curator-runtime (runtime-provider/v1): capabilities | drift | home-plan | launch-compile | driver | version")
+		_, _ = fmt.Fprintln(stdout, "curator-runtime (runtime-provider/v1): capabilities | drift | guide | home-plan | launch-compile | plugin-check | driver | version")
 		return 0
 	}
 	switch args[0] {
@@ -67,10 +71,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdCapabilities(args[1:], stdout)
 	case "drift":
 		return cmdDrift(args[1:], stdout)
+	case "guide":
+		return cmdGuide(args[1:], stdin, stdout)
 	case "home-plan":
 		return cmdHomePlan(args[1:], stdin, stdout)
 	case "launch-compile":
 		return cmdLaunchCompile(args[1:], stdin, stdout)
+	case "plugin-check":
+		return cmdPluginCheck(args[1:], stdout)
 	case "driver":
 		return cmdDriver(args[1:], stdin, stdout)
 	default:
@@ -234,8 +242,9 @@ func cmdCapabilities(args []string, stdout io.Writer) int {
 	fs := flag.NewFlagSet("capabilities", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	harnessFilter := fs.String("harness", "", "optional harness id or alias")
+	curatorHomeFlag := fs.String("curator-home", "", "optional curator home to include registered external plugins")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
-		return writeError(stdout, "invalid_flags", "usage: capabilities [--harness <id>]", 2)
+		return writeError(stdout, "invalid_flags", "usage: capabilities [--harness <id>] [--curator-home <dir>]", 2)
 	}
 
 	windows := map[string]capabilitydrift.VersionWindow{}
@@ -296,6 +305,50 @@ func cmdCapabilities(args []string, stdout io.Writer) int {
 		found = true
 		filteredManaged = append(filteredManaged, ms)
 	}
+
+	var extHarnesses []extplugin.GuideHarnessRow
+	var extVendors []extplugin.GuideVendorRow
+	includeExternal := strings.TrimSpace(*curatorHomeFlag) != ""
+	lookupHome := strings.TrimSpace(*curatorHomeFlag)
+	if !includeExternal && want != "" && !found {
+		lookupHome = extplugin.DefaultCuratorHome(os.Environ())
+		includeExternal = lookupHome != ""
+	}
+	if includeExternal {
+		reg, err := extplugin.LoadEffectiveRegistry(lookupHome, extplugin.DefaultSystemConfigPath)
+		if err != nil {
+			if strings.TrimSpace(*curatorHomeFlag) != "" {
+				if pe, ok := extplugin.AsPluginError(err); ok {
+					return writeError(stdout, pe.Code, pe.Message, 1)
+				}
+				return writeError(stdout, "config_unavailable", err.Error(), 1)
+			}
+		} else {
+			sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stopSig()
+			budgetCtx, cancelBudget := context.WithTimeout(sigCtx, time.Duration(extplugin.DefaultAggregateProbeTimeoutMS)*time.Millisecond)
+			defer cancelBudget()
+			if want != "" && !found {
+				rawWant := strings.TrimSpace(*harnessFilter)
+				if entry, exists := reg.Plugins.Harnesses[rawWant]; exists {
+					found = true
+					extHarnesses = append(extHarnesses, probeSingleHarnessRow(budgetCtx, reg, rawWant, entry))
+				}
+			} else {
+				rep := reg.BuildGuideReport(budgetCtx, true, nil, extplugin.DefaultAggregateProbeTimeoutMS)
+				for _, h := range rep.Harnesses {
+					if h.Origin == "plugin" && (want == "" || h.ID == want) {
+						extHarnesses = append(extHarnesses, h)
+					}
+				}
+				for _, v := range rep.Vendors {
+					if v.Origin == "plugin" {
+						extVendors = append(extVendors, v)
+					}
+				}
+			}
+		}
+	}
 	if want != "" && !found {
 		return writeError(stdout, "unknown_harness", fmt.Sprintf("unknown harness %q", *harnessFilter), 1)
 	}
@@ -304,7 +357,7 @@ func cmdCapabilities(args []string, stdout io.Writer) int {
 		claudedriver.Descriptor(),
 		codexdriver.Descriptor(),
 	}
-	return writeJSON(stdout, map[string]any{
+	out := map[string]any{
 		"protocol":           protocolVersion,
 		"provider":           providerName,
 		"default_id":         string(harnessregistry.DefaultID),
@@ -313,7 +366,75 @@ func cmdCapabilities(args []string, stdout io.Writer) int {
 		"version_windows":    capabilitydrift.SupportWindows(),
 		"session_drivers":    drivers,
 		"model_catalog":      compiledModelCatalog(vendorplugin.Default),
-	})
+	}
+	if includeExternal {
+		out["external_harnesses"] = extHarnesses
+		out["external_vendors"] = extVendors
+	}
+	return writeJSON(stdout, out)
+}
+
+func probeSingleHarnessRow(ctx context.Context, reg *extplugin.EffectiveRegistry, id string, entry extplugin.HarnessPluginEntry) extplugin.GuideHarnessRow {
+	if !entry.IsEnabled() {
+		return extplugin.GuideHarnessRow{ID: id, Origin: "plugin", Status: "disabled"}
+	}
+	if ctx.Err() != nil {
+		return extplugin.GuideHarnessRow{ID: id, Origin: "plugin", Status: "error", ErrorCode: pluginsdk.ErrPluginTimeout, Detail: "aggregate probe timeout exceeded"}
+	}
+	manifest, merr := reg.CallHarnessManifest(ctx, id)
+	if merr != nil {
+		code, msg := pluginErrDetail(merr)
+		return extplugin.GuideHarnessRow{ID: id, Origin: "plugin", Status: "error", ErrorCode: code, Detail: msg}
+	}
+	pr, perr := reg.CallHarnessProbe(ctx, id)
+	if perr != nil {
+		code, msg := pluginErrDetail(perr)
+		return extplugin.GuideHarnessRow{
+			ID: id, Origin: "plugin", Status: "error", DisplayName: manifest.DisplayName, Version: manifest.Version,
+			WireProtocols: manifest.SupportedWireProtocols, StructuredAdapter: manifest.StructuredAdapter,
+			ErrorCode: code, Detail: msg,
+		}
+	}
+	return extplugin.GuideHarnessRow{
+		ID: id, Origin: "plugin", Status: pr.Status, DisplayName: manifest.DisplayName, Version: manifest.Version,
+		Binary: pr.Binary, WireProtocols: manifest.SupportedWireProtocols, StructuredAdapter: manifest.StructuredAdapter,
+		Detail: pluginsdk.SanitizeDiagnostic(pr.Detail, 256),
+	}
+}
+
+func probeSingleVendorRow(ctx context.Context, reg *extplugin.EffectiveRegistry, id string, entry extplugin.VendorPluginEntry) extplugin.GuideVendorRow {
+	if !entry.IsEnabled() {
+		return extplugin.GuideVendorRow{ID: id, Origin: "plugin", Status: "disabled"}
+	}
+	if ctx.Err() != nil {
+		return extplugin.GuideVendorRow{ID: id, Origin: "plugin", Status: "error", ErrorCode: pluginsdk.ErrPluginTimeout, Detail: "aggregate probe timeout exceeded"}
+	}
+	manifest, merr := reg.CallVendorManifest(ctx, id)
+	if merr != nil {
+		code, msg := pluginErrDetail(merr)
+		return extplugin.GuideVendorRow{ID: id, Origin: "plugin", Status: "error", ErrorCode: code, Detail: msg}
+	}
+	pr, perr := reg.CallVendorProbe(ctx, id, &manifest, nil)
+	if perr != nil {
+		code, msg := pluginErrDetail(perr)
+		return extplugin.GuideVendorRow{
+			ID: id, Origin: "plugin", Status: "error", DisplayName: manifest.DisplayName, Version: manifest.Version,
+			WireProtocols: manifest.WireProtocols, CompatibleHarnesses: manifest.CompatibleHarnesses,
+			ErrorCode: code, Detail: msg,
+		}
+	}
+	return extplugin.GuideVendorRow{
+		ID: id, Origin: "plugin", Status: pr.Status, DisplayName: manifest.DisplayName, Version: manifest.Version,
+		WireProtocols: manifest.WireProtocols, CompatibleHarnesses: manifest.CompatibleHarnesses,
+		MissingAuthEnv: pr.MissingAuthEnv, Detail: pluginsdk.SanitizeDiagnostic(pr.Detail, 256),
+	}
+}
+
+func pluginErrDetail(err error) (string, string) {
+	if pe, ok := extplugin.AsPluginError(err); ok {
+		return pe.Code, pluginsdk.SanitizeDiagnostic(pe.Message, 256)
+	}
+	return pluginsdk.ErrPluginExecFailed, pluginsdk.SanitizeDiagnostic(err.Error(), 256)
 }
 
 func cmdDrift(args []string, stdout io.Writer) int {
@@ -535,23 +656,32 @@ func relPathStrings(paths []harnessvalue.RelativePath) []string {
 	return out
 }
 
+type effectivePermissionsDTO struct {
+	Mode   string `json:"mode"`
+	Locked bool   `json:"locked"`
+}
+
 type launchCompileRequest struct {
-	Spec           *launchspec.LaunchSpec      `json:"spec,omitempty"`
-	Runtime        *launchspec.RuntimeSnapshot `json:"runtime,omitempty"`
-	EnvID          string                      `json:"env_id,omitempty"`
-	Home           string                      `json:"home,omitempty"`
-	WorkDir        string                      `json:"work_dir,omitempty"`
-	FallbackCwd    string                      `json:"fallback_cwd,omitempty"`
-	Model          string                      `json:"model,omitempty"`
-	Effort         string                      `json:"effort,omitempty"`
-	PermissionMode string                      `json:"permission_mode,omitempty"`
-	Continue       bool                        `json:"continue,omitempty"`
-	ResumeID       string                      `json:"resume_id,omitempty"`
-	NativeArgs     []string                    `json:"native_args,omitempty"`
-	Context        *agentic.CuratorContext     `json:"context,omitempty"`
-	Env            []string                    `json:"env,omitempty"`
-	ToolRelease    string                      `json:"tool_release,omitempty"`
-	BannerMode     string                      `json:"banner_mode,omitempty"`
+	Spec                  *launchspec.LaunchSpec      `json:"spec,omitempty"`
+	Runtime               *launchspec.RuntimeSnapshot `json:"runtime,omitempty"`
+	EnvID                 string                      `json:"env_id,omitempty"`
+	Home                  string                      `json:"home,omitempty"`
+	WorkDir               string                      `json:"work_dir,omitempty"`
+	FallbackCwd           string                      `json:"fallback_cwd,omitempty"`
+	Model                 string                      `json:"model,omitempty"`
+	Effort                string                      `json:"effort,omitempty"`
+	PermissionMode        string                      `json:"permission_mode,omitempty"`
+	Continue              bool                        `json:"continue,omitempty"`
+	ResumeID              string                      `json:"resume_id,omitempty"`
+	NativeArgs            []string                    `json:"native_args,omitempty"`
+	Context               *agentic.CuratorContext     `json:"context,omitempty"`
+	Env                   []string                    `json:"env,omitempty"`
+	ToolRelease           string                      `json:"tool_release,omitempty"`
+	BannerMode            string                      `json:"banner_mode,omitempty"`
+	CuratorHome           string                      `json:"curator_home,omitempty"`
+	ExpectedPluginsSHA256 string                      `json:"expected_plugins_sha256,omitempty"`
+	EffectivePermissions  *effectivePermissionsDTO    `json:"effective_permissions,omitempty"`
+	AuthEnvPresent        map[string]bool             `json:"auth_env_present,omitempty"`
 }
 
 func cmdLaunchCompile(args []string, stdin io.Reader, stdout io.Writer) int {
@@ -574,50 +704,64 @@ func cmdLaunchCompile(args []string, stdin io.Reader, stdout io.Writer) int {
 	if len(env) == 0 {
 		env = minimalLaunchLookupEnv()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+	ctx, cancel := context.WithTimeout(sigCtx, 20*time.Second)
 	defer cancel()
 
-	var res interactiverun.Result
-	var err error
-	banner := ""
-	if req.Spec != nil {
-		if req.Continue && strings.TrimSpace(req.ResumeID) != "" {
-			return writeError(stdout, "invalid_request", "cannot combine continue and resume_id", 2)
-		}
-		spec := *req.Spec
-		if req.Continue {
-			spec.Resume = launchspec.ResumeLast
-		} else if rid := strings.TrimSpace(req.ResumeID); rid != "" {
-			spec.Resume = rid
-		}
-		res, err = launchspec.Compile(ctx, spec, req.Runtime, launchspec.CompileOptions{
-			Home:        req.Home,
-			FallbackCwd: req.FallbackCwd,
-			Context:     req.Context,
-			Env:         env,
-			NativeArgs:  req.NativeArgs,
-			ToolRelease: req.ToolRelease,
-		})
-		if err == nil {
-			banner = launchspec.FormatBanner(spec, req.Runtime, req.BannerMode)
-		}
-	} else {
-		res, err = interactiverun.Build(ctx, interactiverun.Request{
-			EnvID:          req.EnvID,
-			Home:           req.Home,
-			WorkDir:        req.WorkDir,
-			Model:          req.Model,
-			Effort:         req.Effort,
-			PermissionMode: agentic.PermissionMode(req.PermissionMode),
-			Continue:       req.Continue,
-			ResumeID:       req.ResumeID,
-			NativeArgs:     req.NativeArgs,
-			Context:        req.Context,
-			Env:            env,
-			ToolRelease:    req.ToolRelease,
-		})
+	curatorHome := strings.TrimSpace(req.CuratorHome)
+	if curatorHome == "" {
+		curatorHome = extplugin.DefaultCuratorHome(env)
 	}
+	reg, err := extplugin.LoadEffectiveRegistry(curatorHome, extplugin.DefaultSystemConfigPath)
 	if err != nil {
+		if pe, ok := extplugin.AsPluginError(err); ok {
+			return writeError(stdout, pe.Code, pe.Message, 1)
+		}
+		return writeError(stdout, "config_unavailable", err.Error(), 1)
+	}
+	if err := reg.VerifyExpectedDigest(req.ExpectedPluginsSHA256); err != nil {
+		if pe, ok := extplugin.AsPluginError(err); ok {
+			return writeError(stdout, pe.Code, pe.Message, 1)
+		}
+		return writeError(stdout, "config_preimage_changed", err.Error(), 1)
+	}
+
+	var permPolicy *agentic.PermissionsPolicy
+	if req.EffectivePermissions != nil {
+		permPolicy = &agentic.PermissionsPolicy{
+			Mode:   agentic.PermissionMode(strings.TrimSpace(req.EffectivePermissions.Mode)),
+			Locked: req.EffectivePermissions.Locked,
+		}
+	}
+	if req.Spec != nil && req.Continue && strings.TrimSpace(req.ResumeID) != "" {
+		return writeError(stdout, "invalid_request", "cannot combine continue and resume_id", 2)
+	}
+
+	res, err := reg.ResolveAndCompile(ctx, extplugin.CompileRequest{
+		Spec:              req.Spec,
+		Runtime:           req.Runtime,
+		EnvID:             req.EnvID,
+		Home:              req.Home,
+		WorkDir:           req.WorkDir,
+		FallbackCwd:       req.FallbackCwd,
+		Model:             req.Model,
+		Effort:            req.Effort,
+		PermissionMode:    req.PermissionMode,
+		Continue:          req.Continue,
+		ResumeID:          req.ResumeID,
+		NativeArgs:        req.NativeArgs,
+		Context:           req.Context,
+		Env:               env,
+		ToolRelease:       req.ToolRelease,
+		BannerMode:        req.BannerMode,
+		PermissionsPolicy: permPolicy,
+		AuthEnvPresent:    req.AuthEnvPresent,
+	})
+	if err != nil {
+		if pe, ok := extplugin.AsPluginError(err); ok {
+			return writeError(stdout, pe.Code, pe.Message, 1)
+		}
 		var refusal *runtimecatalog.Refusal
 		if errors.As(err, &refusal) {
 			code := "catalog_" + string(refusal.Kind)
@@ -637,19 +781,176 @@ func cmdLaunchCompile(args []string, stdin io.Reader, stdout io.Writer) int {
 		outOverlay = stripUnrequestedLookupKeys(res.EnvOverlay, req.Context)
 		outEnv = sortedOverlayEnv(outOverlay)
 	}
-	return writeJSON(stdout, map[string]any{
+	out := map[string]any{
 		"protocol":        protocolVersion,
 		"provider":        providerName,
-		"system":          string(res.System),
+		"system":          res.System,
 		"binary":          res.Binary,
 		"argv":            res.Argv,
 		"env":             outEnv,
 		"env_overlay":     outOverlay,
-		"home":            res.Home,
 		"tool_release":    res.ToolRelease,
-		"permission_mode": string(res.PermissionMode),
-		"banner":          banner,
+		"permission_mode": res.PermissionMode,
+		"banner":          res.Banner,
+	}
+	if res.Home != "" {
+		out["home"] = res.Home
+	}
+	if len(res.EnvUnset) > 0 {
+		out["env_unset"] = res.EnvUnset
+	}
+	if len(res.CredentialBindings) > 0 {
+		out["credential_bindings"] = res.CredentialBindings
+	}
+	if res.StructuredAdapter != nil {
+		out["structured_adapter"] = res.StructuredAdapter
+	}
+	return writeJSON(stdout, out)
+}
+
+type guideRequest struct {
+	Protocol              string          `json:"protocol"`
+	Probe                 bool            `json:"probe"`
+	CuratorHome           string          `json:"curator_home,omitempty"`
+	ExpectedPluginsSHA256 string          `json:"expected_plugins_sha256,omitempty"`
+	AuthEnvPresent        map[string]bool `json:"auth_env_present,omitempty"`
+	AggregateTimeoutMS    int             `json:"aggregate_timeout_ms,omitempty"`
+}
+
+func cmdGuide(args []string, stdin io.Reader, stdout io.Writer) int {
+	fs := flag.NewFlagSet("guide", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	inputPath := fs.String("input", "", "JSON input file or - for stdin")
+	curatorHomeFlag := fs.String("curator-home", "", "curator home directory")
+	probeFlag := fs.Bool("probe", false, "run live plugin manifest and probe checks")
+	timeoutMSFlag := fs.Int("timeout-ms", extplugin.DefaultAggregateProbeTimeoutMS, "aggregate probe timeout in milliseconds")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		return writeError(stdout, "invalid_flags", "usage: guide [--input <file|->] [--curator-home <dir>] [--probe] [--timeout-ms <ms>]", 2)
+	}
+	req := guideRequest{
+		Protocol:           protocolVersion,
+		Probe:              *probeFlag,
+		CuratorHome:        strings.TrimSpace(*curatorHomeFlag),
+		AggregateTimeoutMS: *timeoutMSFlag,
+	}
+	if *inputPath != "" {
+		if err := readInputJSON(*inputPath, stdin, &req); err != nil {
+			return writeError(stdout, "invalid_request", err.Error(), 2)
+		}
+		if req.Protocol != "" && req.Protocol != protocolVersion {
+			return writeError(stdout, "plugin_protocol_mismatch", fmt.Sprintf("unsupported protocol %q", req.Protocol), 1)
+		}
+	}
+	curatorHome := strings.TrimSpace(req.CuratorHome)
+	if curatorHome == "" {
+		curatorHome = extplugin.DefaultCuratorHome(os.Environ())
+	}
+	reg, err := extplugin.LoadEffectiveRegistry(curatorHome, extplugin.DefaultSystemConfigPath)
+	if err != nil {
+		if pe, ok := extplugin.AsPluginError(err); ok {
+			return writeError(stdout, pe.Code, pe.Message, 1)
+		}
+		return writeError(stdout, "config_unavailable", err.Error(), 1)
+	}
+	if err := reg.VerifyExpectedDigest(req.ExpectedPluginsSHA256); err != nil {
+		if pe, ok := extplugin.AsPluginError(err); ok {
+			return writeError(stdout, pe.Code, pe.Message, 1)
+		}
+		return writeError(stdout, "config_preimage_changed", err.Error(), 1)
+	}
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+	rep := reg.BuildGuideReport(sigCtx, req.Probe, req.AuthEnvPresent, req.AggregateTimeoutMS)
+	return writeJSON(stdout, rep)
+}
+
+func cmdPluginCheck(args []string, stdout io.Writer) int {
+	fs := flag.NewFlagSet("plugin-check", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	curatorHomeFlag := fs.String("curator-home", "", "curator home directory")
+	kindFlag := fs.String("kind", "", "optional filter: vendor or harness")
+	idFlag := fs.String("id", "", "optional plugin id filter")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		return writeError(stdout, "invalid_flags", "usage: plugin-check [--curator-home <dir>] [--kind vendor|harness] [--id <id>]", 2)
+	}
+	if *kindFlag != "" && *kindFlag != "vendor" && *kindFlag != "harness" {
+		return writeError(stdout, "invalid_flags", "kind must be vendor or harness", 2)
+	}
+	curatorHome := strings.TrimSpace(*curatorHomeFlag)
+	if curatorHome == "" {
+		curatorHome = extplugin.DefaultCuratorHome(os.Environ())
+	}
+	reg, err := extplugin.LoadEffectiveRegistry(curatorHome, extplugin.DefaultSystemConfigPath)
+	if err != nil {
+		if pe, ok := extplugin.AsPluginError(err); ok {
+			return writeError(stdout, pe.Code, pe.Message, 1)
+		}
+		return writeError(stdout, "config_unavailable", err.Error(), 1)
+	}
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+	budgetCtx, cancelBudget := context.WithTimeout(sigCtx, time.Duration(extplugin.DefaultAggregateProbeTimeoutMS)*time.Millisecond)
+	defer cancelBudget()
+
+	healthy := true
+	matched := 0
+	var checked []map[string]any
+	if *kindFlag == "" || *kindFlag == "vendor" {
+		vIDs := make([]string, 0, len(reg.Plugins.Vendors))
+		for id := range reg.Plugins.Vendors {
+			if *idFlag != "" && id != *idFlag {
+				continue
+			}
+			vIDs = append(vIDs, id)
+		}
+		slices.Sort(vIDs)
+		for _, id := range vIDs {
+			matched++
+			v := probeSingleVendorRow(budgetCtx, reg, id, reg.Plugins.Vendors[id])
+			if v.Status != pluginsdk.ProbeReady && v.Status != "disabled" {
+				healthy = false
+			}
+			checked = append(checked, map[string]any{
+				"kind": "vendor", "id": v.ID, "status": v.Status, "error_code": v.ErrorCode, "detail": v.Detail,
+			})
+		}
+	}
+	if *kindFlag == "" || *kindFlag == "harness" {
+		hIDs := make([]string, 0, len(reg.Plugins.Harnesses))
+		for id := range reg.Plugins.Harnesses {
+			if *idFlag != "" && id != *idFlag {
+				continue
+			}
+			hIDs = append(hIDs, id)
+		}
+		slices.Sort(hIDs)
+		for _, id := range hIDs {
+			matched++
+			h := probeSingleHarnessRow(budgetCtx, reg, id, reg.Plugins.Harnesses[id])
+			if h.Status != pluginsdk.ProbeReady && h.Status != "disabled" {
+				healthy = false
+			}
+			checked = append(checked, map[string]any{
+				"kind": "harness", "id": h.ID, "status": h.Status, "error_code": h.ErrorCode, "detail": h.Detail,
+			})
+		}
+	}
+	if *idFlag != "" && matched == 0 {
+		return writeError(stdout, "unknown_plugin", fmt.Sprintf("plugin %q not registered", *idFlag), 1)
+	}
+	code := writeJSON(stdout, map[string]any{
+		"protocol": protocolVersion,
+		"provider": providerName,
+		"healthy":  healthy,
+		"plugins":  checked,
 	})
+	if code != 0 {
+		return code
+	}
+	if !healthy {
+		return 1
+	}
+	return 0
 }
 
 var launchLookupAllowlist = []string{"PATH", "HOME", "USER"}
@@ -706,8 +1007,12 @@ func refusalCode(err error, fallback string) string {
 
 func launchErrorCode(err error) string {
 	switch {
-	case errors.Is(err, interactiverun.ErrPermissionLocked):
+	case errors.Is(err, interactiverun.ErrPermissionLocked), errors.Is(err, agentic.ErrPermissionPolicyLocked):
 		return "permission_locked"
+	case errors.Is(err, agentic.ErrExternalProviderUnsupported):
+		return pluginsdk.ErrIncompatibleHarness
+	case errors.Is(err, agentic.ErrExternalProviderInvalid):
+		return pluginsdk.ErrPluginInvalidResponse
 	case errors.Is(err, agentic.ErrPermissionModeUnverifiedRelease):
 		return "permission_mode_unverified_release"
 	case errors.Is(err, agentic.ErrToolReleaseUndetected):

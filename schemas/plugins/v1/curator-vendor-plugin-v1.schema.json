@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://relux-works.dev/schemas/curator-vendor-plugin-v1.schema.json",
+  "title": "Curator Vendor Plugin Protocol v1 (curator-vendor-plugin/v1)",
+  "description": "Closed, op-discriminated stdio JSON request and response envelopes for curator-vendor-plugin/v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/ManifestRequest" },
+    { "$ref": "#/$defs/ProbeRequest" },
+    { "$ref": "#/$defs/ResolveOverlayRequest" },
+    { "$ref": "#/$defs/UsageRequest" },
+    { "$ref": "#/$defs/ManifestResponse" },
+    { "$ref": "#/$defs/ProbeResponse" },
+    { "$ref": "#/$defs/ResolveOverlayResponse" },
+    { "$ref": "#/$defs/UsageResponse" },
+    { "$ref": "#/$defs/ErrorResponse" }
+  ],
+  "$defs": {
+    "Protocol": {
+      "const": "curator-vendor-plugin/v1"
+    },
+    "PluginId": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z](?:[a-z0-9]|-[a-z0-9]){1,63}$"
+    },
+    "HarnessId": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+    },
+    "EnvKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+    },
+    "ModelId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u0020\\u007f]{1,128}$"
+    },
+    "WireProtocol": {
+      "type": "string",
+      "enum": ["openai_responses", "openai_chat", "anthropic_messages", "google_genai", "custom"]
+    },
+    "EffortToken": {
+      "type": "string",
+      "enum": ["minimal", "low", "medium", "high", "xhigh", "max"]
+    },
+    "TierToken": {
+      "type": "string",
+      "enum": ["lead", "flagship", "heavy", "mid", "fast"]
+    },
+    "NonSecretConfig": {
+      "type": "object",
+      "maxProperties": 64,
+      "additionalProperties": true
+    },
+    "AuthPresentMap": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": { "$ref": "#/$defs/EnvKey" },
+      "additionalProperties": { "type": "boolean" }
+    },
+    "EnvMap": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": { "$ref": "#/$defs/EnvKey" },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 4096,
+        "pattern": "^[^\\u0000]*$"
+      }
+    },
+    "CredentialEnvRefs": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": { "$ref": "#/$defs/EnvKey" },
+      "additionalProperties": { "$ref": "#/$defs/EnvKey" }
+    },
+    "HttpHeadersMap": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+      }
+    },
+    "EndpointSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "base_url"],
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "pattern": "^https?://[^\\u0000-\\u0020\\u007f@#?]+$"
+        },
+        "headers": { "$ref": "#/$defs/HttpHeadersMap" }
+      }
+    },
+    "ModelSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "wire_protocol", "effort_support"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ModelId" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "alias_of": { "$ref": "#/$defs/ModelId" },
+        "wire_protocol": { "$ref": "#/$defs/WireProtocol" },
+        "context_window": { "type": "integer", "minimum": 1024, "maximum": 10000000 },
+        "effort_support": { "type": "string", "enum": ["none", "optional", "required"] },
+        "effort_vocabulary": {
+          "type": "array",
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/EffortToken" }
+        },
+        "compatible_harnesses": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/HarnessId" }
+        },
+        "tiers": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/TierToken" }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": { "effort_support": { "enum": ["optional", "required"] } },
+            "required": ["effort_support"]
+          },
+          "then": {
+            "type": "object",
+            "required": ["effort_vocabulary"],
+            "properties": { "effort_vocabulary": { "type": "array", "minItems": 1 } }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": { "effort_support": { "const": "none" } },
+            "required": ["effort_support"]
+          },
+          "then": {
+            "type": "object",
+            "properties": { "effort_vocabulary": { "type": "array", "maxItems": 0 } }
+          }
+        }
+      ]
+    },
+    "ManifestRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "payload"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "manifest" },
+        "payload": { "type": "object", "additionalProperties": false, "properties": {} }
+      }
+    },
+    "ProbeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "payload"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "probe" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["auth_present"],
+          "properties": {
+            "config": { "$ref": "#/$defs/NonSecretConfig" },
+            "auth_present": { "$ref": "#/$defs/AuthPresentMap" }
+          }
+        }
+      }
+    },
+    "ResolveOverlayRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "payload"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "resolve_overlay" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["harness", "model", "auth_present", "allowed_auth_env"],
+          "properties": {
+            "harness": { "$ref": "#/$defs/HarnessId" },
+            "model": { "$ref": "#/$defs/ModelId" },
+            "effort": { "$ref": "#/$defs/EffortToken" },
+            "config": { "$ref": "#/$defs/NonSecretConfig" },
+            "auth_present": { "$ref": "#/$defs/AuthPresentMap" },
+            "allowed_auth_env": {
+              "type": "array",
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/EnvKey" }
+            }
+          }
+        }
+      }
+    },
+    "UsageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "payload"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "usage" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["auth_present"],
+          "properties": {
+            "config": { "$ref": "#/$defs/NonSecretConfig" },
+            "auth_present": { "$ref": "#/$defs/AuthPresentMap" }
+          }
+        }
+      }
+    },
+    "ManifestResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "display_name", "version", "wire_protocols", "compatible_harnesses", "models", "supports_usage"],
+      "properties": {
+        "id": { "$ref": "#/$defs/PluginId" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "wire_protocols": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/WireProtocol" }
+        },
+        "compatible_harnesses": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/HarnessId" }
+        },
+        "auth_env_vars": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/EnvKey" }
+        },
+        "default_model": { "$ref": "#/$defs/ModelId" },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": { "$ref": "#/$defs/ModelSpec" }
+        },
+        "supports_usage": { "type": "boolean" }
+      }
+    },
+    "ProbeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "status"],
+      "properties": {
+        "available": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ready", "degraded", "unavailable"] },
+        "missing_auth_env": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/EnvKey" }
+        },
+        "detail": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "ResolveOverlayResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor_id", "harness", "model", "model_wire_id", "wire_protocol"],
+      "properties": {
+        "vendor_id": { "$ref": "#/$defs/PluginId" },
+        "harness": { "$ref": "#/$defs/HarnessId" },
+        "model": { "$ref": "#/$defs/ModelId" },
+        "model_wire_id": { "$ref": "#/$defs/ModelId" },
+        "wire_protocol": { "$ref": "#/$defs/WireProtocol" },
+        "endpoint": { "$ref": "#/$defs/EndpointSpec" },
+        "env": { "$ref": "#/$defs/EnvMap" },
+        "env_unset": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/EnvKey" }
+        },
+        "credential_env_refs": { "$ref": "#/$defs/CredentialEnvRefs" },
+        "extra_args": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          }
+        }
+      }
+    },
+    "UsageResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["supported"],
+      "properties": {
+        "supported": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 256 },
+        "remaining_fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reset_at": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ManifestResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "ok", "result"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "manifest" },
+        "ok": { "const": true },
+        "result": { "$ref": "#/$defs/ManifestResult" }
+      }
+    },
+    "ProbeResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "ok", "result"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "probe" },
+        "ok": { "const": true },
+        "result": { "$ref": "#/$defs/ProbeResult" }
+      }
+    },
+    "ResolveOverlayResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "ok", "result"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "resolve_overlay" },
+        "ok": { "const": true },
+        "result": { "$ref": "#/$defs/ResolveOverlayResult" }
+      }
+    },
+    "UsageResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "ok", "result"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "const": "usage" },
+        "ok": { "const": true },
+        "result": { "$ref": "#/$defs/UsageResult" }
+      }
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "plugin_disabled",
+        "plugin_path_untrusted",
+        "plugin_symlink_rejected",
+        "plugin_permissions_untrusted",
+        "plugin_hardlink_rejected",
+        "plugin_binary_too_large",
+        "plugin_hash_mismatch",
+        "plugin_timeout",
+        "plugin_request_too_large",
+        "plugin_response_too_large",
+        "plugin_stderr_too_large",
+        "plugin_protocol_mismatch",
+        "plugin_invalid_response",
+        "plugin_exec_failed",
+        "unknown_model",
+        "incompatible_harness",
+        "unauthorized_auth_env",
+        "missing_auth_env",
+        "effort_invalid",
+        "usage_unsupported"
+      ]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "op", "ok", "error"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/Protocol" },
+        "op": { "type": "string", "enum": ["manifest", "probe", "resolve_overlay", "usage", "unknown"] },
+        "ok": { "const": false },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "$ref": "#/$defs/ErrorCode" },
+            "message": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "hint": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        }
+      }
+    }
+  }
+}
