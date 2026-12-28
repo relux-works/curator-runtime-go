@@ -176,24 +176,103 @@ func TestProtectedRootsPhysicalLeafCollisionAndMuseDataRoots(t *testing.T) {
 		t.Fatalf("expected missing ~/.codex lexical root collision, col=%v err=%v", col, cerr)
 	}
 
-	// Cross-harness collision: Codex binary placed inside ~/.claude MUST fail closed with 0 exec!
+	// Cross-harness collision & protected PATH segment filtering (SPEC-006 CR-USAGE-004):
+	// 1. All-protected PATH (only ~/.claude) -> MUST fail closed with protected_root and 0 exec!
 	crossMarker := filepath.Join(base, "cross-ran")
 	writeStubScript(t, claudeDir, "codex", fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 0\n", crossMarker))
-	repCross, _, err := Run(context.Background(), Options{
+	repCrossAllProt, _, err := Run(context.Background(), Options{
 		Harness:          "codex_cli",
 		Timeout:          5 * time.Second,
 		CuratorHome:      cleanCur,
 		SystemConfigPath: filepath.Join(base, "absent-sys.json"),
-		Env:              []string{"PATH=" + claudeDir + ":/usr/bin:/bin", "HOME=" + home},
+		Env:              []string{"PATH=" + claudeDir, "HOME=" + home},
 	})
 	if err != nil {
-		t.Fatalf("Run cross-harness: %v", err)
+		t.Fatalf("Run all-protected PATH: %v", err)
 	}
-	if r, ok := findProvider(repCross, "codex"); !ok || r.Status != StatusError || r.ErrorCode != "protected_root" {
-		t.Fatalf("expected codex binary inside ~/.claude rejected protected_root, got %+v", repCross.Providers)
+	if r, ok := findProvider(repCrossAllProt, "codex"); !ok || r.Status != StatusError || r.ErrorCode != "protected_root" {
+		t.Fatalf("expected all-protected PATH rejected protected_root, got %+v", repCrossAllProt.Providers)
 	}
 	if _, err := os.Stat(crossMarker); !os.IsNotExist(err) {
 		t.Fatalf("cross-harness binary inside ~/.claude must never execute")
+	}
+
+	// 2. Inherited seat PATH prepending $ANTIGRAVITY_APP_DATA_DIR/bin (and ~/.claude) before
+	// clean bin dir -> protected segments skipped with 0 touch/exec, clean codex resolves ok!
+	agyAppData := filepath.Join(base, "seat-antigravity-cli")
+	agySeatBin := filepath.Join(agyAppData, "bin")
+	_ = os.MkdirAll(agySeatBin, 0o700)
+	seatDecoyMarker := filepath.Join(base, "seat-decoy-ran")
+	writeStubScript(t, agySeatBin, "codex", fmt.Sprintf("#!/bin/sh\n: > %q\nexit 99\n", seatDecoyMarker))
+	cleanSeatBin := filepath.Join(base, "clean-seat-bin")
+	_ = os.MkdirAll(cleanSeatBin, 0o700)
+	writeStubScript(t, cleanSeatBin, "codex", `#!/bin/sh
+IFS= read -r l1
+printf '{"id":1,"result":{"codexHome":"%s"}}\n' "$CODEX_HOME"
+IFS= read -r l2
+IFS= read -r l3
+printf '{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":12,"resetsAt":1893456000}}}}\n'
+`)
+	repSeatPath, _, err := Run(context.Background(), Options{
+		Harness:          "codex_cli",
+		Timeout:          10 * time.Second,
+		CuratorHome:      cleanCur,
+		SystemConfigPath: filepath.Join(base, "absent-sys.json"),
+		Env: []string{
+			"PATH=" + agySeatBin + ":" + claudeDir + ":" + cleanSeatBin + ":/usr/bin:/bin",
+			"HOME=" + home,
+			"ANTIGRAVITY_APP_DATA_DIR=" + agyAppData,
+		},
+		Now: func() time.Time { return time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("Run inherited seat PATH: %v", err)
+	}
+	if r, ok := findProvider(repSeatPath, "codex"); !ok || r.Status != StatusOK || len(r.Windows) != 1 {
+		t.Fatalf("expected inherited seat PATH with protected prefix to resolve clean codex ok, got %+v", repSeatPath.Providers)
+	}
+	if _, err := os.Stat(seatDecoyMarker); !os.IsNotExist(err) {
+		t.Fatalf("decoy binary inside $ANTIGRAVITY_APP_DATA_DIR/bin must never execute")
+	}
+	if _, err := os.Stat(crossMarker); !os.IsNotExist(err) {
+		t.Fatalf("decoy binary inside ~/.claude must never execute")
+	}
+
+	// 3. Explicit protected binary path / symlink from clean PATH into ~/.claude / protected
+	// CODEX_MANAGED_PACKAGE_ROOT MUST STILL fail closed with protected_root and 0 exec!
+	symBinDir := filepath.Join(base, "sym-into-claude-bin")
+	_ = os.MkdirAll(symBinDir, 0o700)
+	if err := os.Symlink(filepath.Join(claudeDir, "codex"), filepath.Join(symBinDir, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	repSymCross, _, err := Run(context.Background(), Options{
+		Harness:          "codex_cli",
+		Timeout:          5 * time.Second,
+		CuratorHome:      cleanCur,
+		SystemConfigPath: filepath.Join(base, "absent-sys.json"),
+		Env:              []string{"PATH=" + symBinDir + ":/usr/bin:/bin", "HOME=" + home},
+	})
+	if err != nil {
+		t.Fatalf("Run symlink-into-protected-root: %v", err)
+	}
+	if r, ok := findProvider(repSymCross, "codex"); !ok || r.Status != StatusError || r.ErrorCode != "protected_root" {
+		t.Fatalf("expected symlink from clean PATH into ~/.claude rejected protected_root, got %+v", repSymCross.Providers)
+	}
+	if _, err := os.Stat(crossMarker); !os.IsNotExist(err) {
+		t.Fatalf("symlinked binary targeting ~/.claude must never execute")
+	}
+	repManagedRoot, _, err := Run(context.Background(), Options{
+		Harness:          "codex_cli",
+		Timeout:          5 * time.Second,
+		CuratorHome:      cleanCur,
+		SystemConfigPath: filepath.Join(base, "absent-sys.json"),
+		Env:              []string{"PATH=" + cleanSeatBin + ":/usr/bin:/bin", "HOME=" + home, "CODEX_MANAGED_PACKAGE_ROOT=" + claudeDir},
+	})
+	if err != nil {
+		t.Fatalf("Run protected CODEX_MANAGED_PACKAGE_ROOT: %v", err)
+	}
+	if r, ok := findProvider(repManagedRoot, "codex"); !ok || r.Status != StatusError || r.ErrorCode != "protected_root" {
+		t.Fatalf("expected protected CODEX_MANAGED_PACKAGE_ROOT rejected protected_root, got %+v", repManagedRoot.Providers)
 	}
 
 	// External vendor plugin binary inside protected harness root -> per-row protected_root with 0 exec!
@@ -596,13 +675,21 @@ func TestProxyNoProxyAndChildEnvIsolationMatrix(t *testing.T) {
 		}
 	}
 
-	// Agy child env forces file token storage, disables auto-update, uses exact XDG_RUNTIME_DIR.
+	// Agy child env forwards caller's AGY_CLI_FORCE_FILE_TOKEN_STORAGE verbatim
+	// (omitted when unset so native Keychain auth works; forwarded when set),
+	// disables auto-update, pins BROWSER=/usr/bin/false & NO_BROWSER=1, and uses exact XDG_RUNTIME_DIR.
 	childAgy := BuildChildEnv(agy.New(), callerEnv, "", roots, denied)
-	if v, _ := hasKey(childAgy, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"); v != "true" {
-		t.Fatalf("expected AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true, got %q", v)
+	if v, ok := hasKey(childAgy, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"); !ok || v != "false" {
+		t.Fatalf("expected caller AGY_CLI_FORCE_FILE_TOKEN_STORAGE=false forwarded verbatim, got %q (%v)", v, ok)
 	}
 	if v, _ := hasKey(childAgy, "AGY_CLI_DISABLE_AUTO_UPDATE"); v != "true" {
 		t.Fatalf("expected AGY_CLI_DISABLE_AUTO_UPDATE=true, got %q", v)
+	}
+	if v, _ := hasKey(childAgy, "BROWSER"); v != "/usr/bin/false" {
+		t.Fatalf("expected BROWSER=/usr/bin/false, got %q", v)
+	}
+	if v, _ := hasKey(childAgy, "NO_BROWSER"); v != "1" {
+		t.Fatalf("expected NO_BROWSER=1, got %q", v)
 	}
 	wantXDG, err := resolvePathPhysicalNoOpen(xdgRun)
 	if err != nil {
@@ -610,6 +697,20 @@ func TestProxyNoProxyAndChildEnvIsolationMatrix(t *testing.T) {
 	}
 	if v, _ := hasKey(childAgy, "XDG_RUNTIME_DIR"); v != wantXDG {
 		t.Fatalf("expected XDG_RUNTIME_DIR=%s, got %q", wantXDG, v)
+	}
+	var callerEnvAgyUnset []string
+	for _, kv := range callerEnv {
+		if !strings.HasPrefix(kv, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=") {
+			callerEnvAgyUnset = append(callerEnvAgyUnset, kv)
+		}
+	}
+	childAgyUnset := BuildChildEnv(agy.New(), callerEnvAgyUnset, "", roots, denied)
+	if v, ok := hasKey(childAgyUnset, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"); ok {
+		t.Fatalf("expected unset AGY_CLI_FORCE_FILE_TOKEN_STORAGE omitted from agy quota env, got %q", v)
+	}
+	childAgyTrue := BuildChildEnv(agy.New(), append(append([]string(nil), callerEnvAgyUnset...), "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true"), "", roots, denied)
+	if v, ok := hasKey(childAgyTrue, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"); !ok || v != "true" {
+		t.Fatalf("expected AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true forwarded to agy quota env, got %q (%v)", v, ok)
 	}
 
 	// Muse child env excludes ambient TBH_CREDENTIAL_BACKEND and pins MUSE_NO_AUTO_UPDATE=1.
@@ -713,6 +814,7 @@ func TestAgyQualificationPreflightFloorCutoverFlagsAndInodeSwap(t *testing.T) {
 		name           string
 		version        string
 		help           string
+		helpOnStderr   bool
 		wantStatus     string
 		wantCode       string
 		expectQuotaRun bool
@@ -742,9 +844,34 @@ func TestAgyQualificationPreflightFloorCutoverFlagsAndInodeSwap(t *testing.T) {
 			expectQuotaRun: false,
 		},
 		{
+			name:           "print_timeout_alone_never_satisfies_print_flag",
+			version:        "1.6.4",
+			help:           "Usage of agy:\n  --mode           Execution mode\n  --output-format  Output format\n  --print-timeout  Timeout for print mode\n",
+			wantStatus:     StatusUnsupported,
+			wantCode:       "capability_unsupported",
+			expectQuotaRun: false,
+		},
+		{
 			name:           "qualified_1_5_21_succeeds",
 			version:        "1.5.21",
 			help:           "Usage: agy --output-format json --mode plan --print-timeout 2m --print=<cmd>",
+			wantStatus:     StatusOK,
+			wantCode:       "",
+			expectQuotaRun: true,
+		},
+		{
+			name:           "qualified_1_6_4_go_flag_style_bare_print_succeeds",
+			version:        "1.6.4",
+			help:           "Usage of agy:\n  --mode           Set the agent execution mode\n  --output-format  Output format for print mode\n  -p               Short alias for --print\n  --print          Run a single prompt non-interactively\n  --print-timeout  Optional time limit for print mode\n",
+			wantStatus:     StatusOK,
+			wantCode:       "",
+			expectQuotaRun: true,
+		},
+		{
+			name:           "qualified_1_6_4_go_flag_usage_on_stderr_succeeds",
+			version:        "1.6.4",
+			help:           "Usage of agy:\n  --mode           Set the agent execution mode\n  --output-format  Output format for print mode\n  -p               Short alias for --print\n  --print          Run a single prompt non-interactively\n  --print-timeout  Optional time limit for print mode\n",
+			helpOnStderr:   true,
 			wantStatus:     StatusOK,
 			wantCode:       "",
 			expectQuotaRun: true,
@@ -756,19 +883,31 @@ func TestAgyQualificationPreflightFloorCutoverFlagsAndInodeSwap(t *testing.T) {
 			binDir := filepath.Join(base, "bin-"+tc.name)
 			_ = os.MkdirAll(binDir, 0o700)
 			quotaMarker := filepath.Join(base, "quota-ran-"+tc.name)
+			quotaForceEnv := filepath.Join(base, "quota-force-env-"+tc.name)
+			helpRedir := ""
+			if tc.helpOnStderr {
+				helpRedir = " >&2"
+			}
 			script := fmt.Sprintf(`#!/bin/sh
 if [ "$1" = "--version" ]; then
-  if [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ]; then exit 42; fi
+  if [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" != "true" ] || [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 42; fi
   echo "%s"
   exit 0
 fi
 if [ "$1" = "--help" ]; then
-  echo "%s"
+  if [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" != "true" ] || [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 43; fi
+  echo "%s"%s
   exit 0
+fi
+if [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 44; fi
+if [ "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE+set}" = "set" ]; then
+  printf '%%s' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" > %q
+else
+  printf '<unset>' > %q
 fi
 touch %q
 echo '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","description":"desc","buckets":[{"id":"g1","name":"Gemini Pro","window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-30T00:00:00Z"}]}]}}}'
-`, tc.version, tc.help, quotaMarker)
+`, tc.version, tc.help, helpRedir, quotaForceEnv, quotaForceEnv, quotaMarker)
 			writeStubScript(t, binDir, "agy", script)
 
 			rep, _, err := Run(context.Background(), Options{
@@ -794,8 +933,67 @@ echo '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"group
 			if ran != tc.expectQuotaRun {
 				t.Fatalf("quota executed=%v, want %v", ran, tc.expectQuotaRun)
 			}
+			if tc.expectQuotaRun {
+				gotForce, rerr := os.ReadFile(quotaForceEnv)
+				if rerr != nil {
+					t.Fatalf("read quota force env: %v", rerr)
+				}
+				if string(gotForce) != "<unset>" {
+					t.Fatalf("when caller omits AGY_CLI_FORCE_FILE_TOKEN_STORAGE, quota exec must observe <unset>, got %q", string(gotForce))
+				}
+			}
 		})
 	}
+
+	// Explicit caller AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true MUST be forwarded to BOTH preflight and quota exec.
+	t.Run("caller_file_token_storage_true_forwarded_to_preflight_and_quota", func(t *testing.T) {
+		binDir := filepath.Join(base, "bin-force-true")
+		_ = os.MkdirAll(binDir, 0o700)
+		quotaForceEnv := filepath.Join(base, "quota-force-true.txt")
+		script := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "--version" ]; then
+  if [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" != "true" ] || [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 42; fi
+  echo "1.6.4"
+  exit 0
+fi
+if [ "$1" = "--help" ]; then
+  if [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" != "true" ] || [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 43; fi
+  echo "Usage of agy: --mode --output-format --print --print-timeout" >&2
+  exit 0
+fi
+if [ "$AGY_CLI_DISABLE_AUTO_UPDATE" != "true" ] || [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 44; fi
+printf '%%s' "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE-<unset>}" > %q
+echo '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","description":"desc","buckets":[{"id":"g1","name":"Gemini Pro","window":"weekly","remaining_fraction":0.85,"reset_time":"2026-12-30T00:00:00Z"}]}]}}}'
+`, quotaForceEnv)
+		writeStubScript(t, binDir, "agy", script)
+
+		rep, _, err := Run(context.Background(), Options{
+			Harness:          "antigravity",
+			Timeout:          15 * time.Second,
+			CuratorHome:      curHome,
+			SystemConfigPath: absSys,
+			Env: []string{
+				"PATH=" + binDir + ":/usr/bin:/bin",
+				"HOME=" + home,
+				"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true",
+			},
+			Now: func() time.Time { return time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC) },
+		})
+		if err != nil {
+			t.Fatalf("Run force=true: %v", err)
+		}
+		row, ok := findProvider(rep, "agy")
+		if !ok || row.Status != StatusOK {
+			t.Fatalf("expected StatusOK for caller force=true, got %+v", row)
+		}
+		gotForce, rerr := os.ReadFile(quotaForceEnv)
+		if rerr != nil {
+			t.Fatalf("read quota force env: %v", rerr)
+		}
+		if string(gotForce) != "true" {
+			t.Fatalf("expected AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true forwarded to quota exec, got %q", string(gotForce))
+		}
+	})
 
 	// Continuous (dev, ino) check: swapping agy binary inode between preflight and quota MUST fail closed!
 	binDir := filepath.Join(base, "bin-swap")

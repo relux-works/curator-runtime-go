@@ -235,7 +235,15 @@ func preflightAgy(
 	}
 	defer removeScratchDirBounded(scratchDir, teardownDeadline, hooks.beforeScratchCleanup)
 
-	verOut, refusal := runIsolatedPreflight(ctx, phys, id0, roots, "--version", scratchDir, childEnv, MaxPreflightVersionBytes, MaxPreflightStderrBytes, teardownDeadline, hooks)
+	// Pin AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true strictly on --version and --help
+	// preflights (zero Keychain reads during preflight), while --print=/usage
+	// preserves caller's AGY_CLI_FORCE_FILE_TOKEN_STORAGE via childEnv (SPEC-006 CR-USAGE-004 #3).
+	preflightEnv := append([]string(nil), childEnv...)
+	if spec := agy.ManagedHomeSpec(); spec.ForcedCredentialEnvVar != "" {
+		preflightEnv = agentic.SetEnvValue(preflightEnv, spec.ForcedCredentialEnvVar, spec.ForcedCredentialEnvValue)
+	}
+
+	verOut, refusal := runIsolatedPreflight(ctx, phys, id0, roots, "--version", scratchDir, preflightEnv, MaxPreflightVersionBytes, MaxPreflightStderrBytes, false, teardownDeadline, hooks)
 	if refusal != "" {
 		if refusal == "exec_failed" {
 			return nil, nil, providerquota.Refuse("tool_release_undetected")
@@ -264,7 +272,10 @@ func preflightAgy(
 	if hooks.afterAgyVersion != nil {
 		hooks.afterAgyVersion(phys)
 	}
-	helpOut, refusal := runIsolatedPreflight(ctx, phys, id0, roots, "--help", scratchDir, childEnv, MaxPreflightHelpBytes, MaxPreflightStderrBytes, teardownDeadline, hooks)
+	// Go flag-based CLIs (such as agy 1.6.4) print --help to stderr via flag.Usage();
+	// capture bounded stderr strictly for in-memory RequiredQuotaFlags() matching
+	// (never echoed or emitted to callers).
+	helpOut, refusal := runIsolatedPreflight(ctx, phys, id0, roots, "--help", scratchDir, preflightEnv, MaxPreflightHelpBytes, MaxPreflightStderrBytes, true, teardownDeadline, hooks)
 	if refusal != "" {
 		if refusal == "exec_failed" {
 			return nil, nil, providerquota.Refuse("capability_unsupported")
@@ -273,7 +284,7 @@ func preflightAgy(
 	}
 	helpText := string(helpOut)
 	for _, reqFlag := range agy.RequiredQuotaFlags() {
-		if !hasExactHelpOption(helpText, reqFlag) {
+		if !hasRequiredHelpOption(helpText, reqFlag) {
 			return nil, nil, providerquota.Refuse("capability_unsupported")
 		}
 	}
@@ -282,6 +293,24 @@ func preflightAgy(
 		hooks.afterAgyPreflight(phys)
 	}
 	return agy.NewWithRuntime(agy.Runtime{Executable: phys, Version: version}), &id0, nil
+}
+
+// hasRequiredHelpOption checks a required option from agy.RequiredQuotaFlags()
+// against --help text. When reqFlag ends with "=" (e.g. "--print="), accepts an
+// exact option-boundary match for either reqFlag or the bare flag name without
+// trailing "=" (Go flag style such as "--print" emitted by agy 1.6.4 --help)
+// while strictly rejecting prefix collisions like "--print-timeout".
+func hasRequiredHelpOption(helpText, reqFlag string) bool {
+	if hasExactHelpOption(helpText, reqFlag) {
+		return true
+	}
+	if strings.HasSuffix(reqFlag, "=") {
+		bare := strings.TrimSuffix(reqFlag, "=")
+		if bare != "" && hasExactHelpOption(helpText, bare) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasExactHelpOption checks that opt appears at exact CLI option boundaries in
@@ -346,6 +375,7 @@ func runIsolatedPreflight(
 	childEnv []string,
 	stdoutCap int,
 	stderrCap int,
+	captureStderr bool,
 	teardownDeadline time.Time,
 	hooks execHooks,
 ) ([]byte, string) {
@@ -422,7 +452,7 @@ func runIsolatedPreflight(
 		overflow bool
 	}
 	outCh := make(chan drainOut, 1)
-	errCh := make(chan bool, 1)
+	errCh := make(chan drainOut, 1)
 	waitCh := make(chan error, 1)
 
 	go func(ch chan<- drainOut) {
@@ -434,20 +464,30 @@ func runIsolatedPreflight(
 		}
 		ch <- drainOut{data: raw}
 	}(outCh)
-	go func(ch chan<- bool) {
+	go func(ch chan<- drainOut) {
+		if captureStderr {
+			raw, _ := io.ReadAll(io.LimitReader(errR, int64(stderrCap)+1))
+			if len(raw) > stderrCap {
+				killGroup()
+				ch <- drainOut{overflow: true}
+				return
+			}
+			ch <- drainOut{data: raw}
+			return
+		}
 		n, _ := io.Copy(io.Discard, io.LimitReader(errR, int64(stderrCap)+1))
 		if n > int64(stderrCap) {
 			killGroup()
-			ch <- true
+			ch <- drainOut{overflow: true}
 			return
 		}
-		ch <- false
+		ch <- drainOut{}
 	}(errCh)
 	go func(ch chan<- error) { ch <- cmd.Wait() }(waitCh)
 
 	var waitErr error
 	var outRes drainOut
-	var stderrOver bool
+	var errRes drainOut
 	exited, outDone, errDone := false, false, false
 	timedOut := false
 	for !exited || !outDone || !errDone {
@@ -459,7 +499,7 @@ func runIsolatedPreflight(
 		case outRes = <-outCh:
 			outDone = true
 			outCh = nil
-		case stderrOver = <-errCh:
+		case errRes = <-errCh:
 			errDone = true
 			errCh = nil
 		case <-ctx.Done():
@@ -481,7 +521,7 @@ drain:
 			case outRes = <-outCh:
 				outDone = true
 				outCh = nil
-			case stderrOver = <-errCh:
+			case errRes = <-errCh:
 				errDone = true
 				errCh = nil
 			case <-grace.C:
@@ -501,7 +541,7 @@ doneDrain:
 	if outRes.overflow {
 		return nil, "response_too_large"
 	}
-	if stderrOver {
+	if errRes.overflow {
 		return nil, "stderr_overflow"
 	}
 	if timedOut {
@@ -509,6 +549,16 @@ doneDrain:
 	}
 	if !exited || !outDone || !errDone || waitErr != nil {
 		return nil, "exec_failed"
+	}
+	if captureStderr && len(errRes.data) > 0 {
+		if len(outRes.data) == 0 {
+			return errRes.data, ""
+		}
+		combined := make([]byte, 0, len(outRes.data)+1+len(errRes.data))
+		combined = append(combined, outRes.data...)
+		combined = append(combined, '\n')
+		combined = append(combined, errRes.data...)
+		return combined, ""
 	}
 	return outRes.data, ""
 }

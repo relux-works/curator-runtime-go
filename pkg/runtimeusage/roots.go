@@ -281,12 +281,27 @@ func (p *ProtectedRoots) CollidesWithHarnessRoot(candidate string) (bool, error)
 	if p == nil || strings.TrimSpace(candidate) == "" {
 		return false, nil
 	}
+	return collidesWithRoots(p.harnessRoots, candidate)
+}
+
+// CollidesWithAnyProtectedRoot reports whether candidate (lexically, after
+// resolving the cleaned lexical path, OR after resolving raw ancestor and leaf
+// symlink targets without opening inside any root) resides inside ANY protected
+// harness or config root (AllForBinary).
+func (p *ProtectedRoots) CollidesWithAnyProtectedRoot(candidate string) (bool, error) {
+	if p == nil || strings.TrimSpace(candidate) == "" {
+		return false, nil
+	}
+	return collidesWithRoots(p.AllForBinary(), candidate)
+}
+
+func collidesWithRoots(roots []string, candidate string) (bool, error) {
 	rawAbs, err := toRawAbsPath(strings.TrimSpace(candidate))
 	if err != nil {
 		return true, fmt.Errorf("%w: %v", ErrProtectedRootUnresolved, err)
 	}
 	lex := trimTrailingSep(filepath.Clean(rawAbs))
-	for _, root := range p.harnessRoots {
+	for _, root := range roots {
 		if pathWithin(root, lex) {
 			return true, nil
 		}
@@ -295,7 +310,7 @@ func (p *ProtectedRoots) CollidesWithHarnessRoot(candidate string) (bool, error)
 	if err != nil {
 		return true, fmt.Errorf("%w: %v", ErrProtectedRootUnresolved, err)
 	}
-	for _, root := range p.harnessRoots {
+	for _, root := range roots {
 		if pathWithin(root, physLex) {
 			return true, nil
 		}
@@ -304,7 +319,7 @@ func (p *ProtectedRoots) CollidesWithHarnessRoot(candidate string) (bool, error)
 	if err != nil {
 		return true, fmt.Errorf("%w: %v", ErrProtectedRootUnresolved, err)
 	}
-	for _, root := range p.harnessRoots {
+	for _, root := range roots {
 		if pathWithin(root, physRaw) {
 			return true, nil
 		}
@@ -668,22 +683,75 @@ func validNoProxyEntry(tok string) bool {
 	return true
 }
 
+// FilterProtectedPathEntries strips PATH segments that lexically or physically
+// reside inside any protected harness or config root (such as
+// $ANTIGRAVITY_APP_DATA_DIR/bin prepended by a managed seat shell) strictly
+// before bare-name PATH discovery, without opening or stating inside any
+// protected root. Returns allProtected=true when rawPath contained at least one
+// segment and every segment collided with a protected root (caller MUST fail
+// closed with protected_root).
+func FilterProtectedPathEntries(rawPath string, roots *ProtectedRoots) (string, bool) {
+	if roots == nil || rawPath == "" {
+		return rawPath, false
+	}
+	segs := filepath.SplitList(rawPath)
+	kept := make([]string, 0, len(segs))
+	sawProtected := false
+	for _, seg := range segs {
+		checkDir := seg
+		if checkDir == "" {
+			wd, err := os.Getwd()
+			if err != nil {
+				sawProtected = true
+				continue
+			}
+			checkDir = wd
+		}
+		collides, err := roots.CollidesWithAnyProtectedRoot(checkDir)
+		if err != nil || collides {
+			sawProtected = true
+			continue
+		}
+		kept = append(kept, seg)
+	}
+	if len(kept) == 0 && sawProtected {
+		return "", true
+	}
+	return strings.Join(kept, string(filepath.ListSeparator)), false
+}
+
 // BuildBinaryResolutionEnv produces the minimal resolution-only environment
 // handed to providerquota.ResolveBinary / QuotaPlan (keeping
 // CODEX_MANAGED_PACKAGE_ROOT strictly out of child execution env).
 func BuildBinaryResolutionEnv(sys agentic.System, callerEnv []string) []string {
+	env, _ := BuildBinaryResolutionEnvChecked(sys, callerEnv, nil)
+	return env
+}
+
+// BuildBinaryResolutionEnvChecked produces the minimal resolution-only
+// environment for bare-name PATH discovery while filtering out inherited PATH
+// segments that reside inside ProtectedRoots (never weakening explicit binary
+// path overrides, CODEX_MANAGED_PACKAGE_ROOT, or ForbiddenRoots inside
+// providerquota.ResolveBinary). Returns allPathProtected=true when every PATH
+// segment collided with a protected root.
+func BuildBinaryResolutionEnvChecked(sys agentic.System, callerEnv []string, roots *ProtectedRoots) ([]string, bool) {
 	out := make([]string, 0, 4)
-	for _, k := range []string{"PATH", "HOME"} {
-		if v, ok := launchenv.Lookup(callerEnv, k); ok {
-			out = append(out, k+"="+v)
+	if v, ok := launchenv.Lookup(callerEnv, "PATH"); ok {
+		filtered, allProtected := FilterProtectedPathEntries(v, roots)
+		if allProtected {
+			return nil, true
 		}
+		out = append(out, "PATH="+filtered)
+	}
+	if v, ok := launchenv.Lookup(callerEnv, "HOME"); ok {
+		out = append(out, "HOME="+v)
 	}
 	if _, isCodex := sys.(*codex.System); isCodex {
 		if v := strings.TrimSpace(launchenv.Value(callerEnv, "CODEX_MANAGED_PACKAGE_ROOT")); v != "" {
 			out = append(out, "CODEX_MANAGED_PACKAGE_ROOT="+v)
 		}
 	}
-	return out
+	return out, false
 }
 
 var childBaseEnvAllowlist = []string{
@@ -752,9 +820,15 @@ func BuildChildEnv(sys agentic.System, callerEnv []string, canonicalHome string,
 			}
 		}
 		env = appendSafeXDGEnv(env, callerEnv, extplugin.CanonicalHarnessKey(string(agy.New().ID())), roots, denied)
+		// On quota execution (--print=/usage), forward caller's
+		// AGY_CLI_FORCE_FILE_TOKEN_STORAGE verbatim (omitted when unset so native
+		// macOS Keychain auth works; forwarded when set to "true" by isolated
+		// seats/tests). Preflight (--version/--help) always pins it to "true".
 		spec := agy.ManagedHomeSpec()
-		if spec.ForcedCredentialEnvVar != "" {
-			env = agentic.SetEnvValue(env, spec.ForcedCredentialEnvVar, spec.ForcedCredentialEnvValue)
+		if spec.ForcedCredentialEnvVar != "" && !denied[spec.ForcedCredentialEnvVar] {
+			if v, ok := launchenv.LookupEffective(callerEnv, spec.ForcedCredentialEnvVar); ok && !HasUnsafeChars(v) {
+				env = agentic.SetEnvValue(env, spec.ForcedCredentialEnvVar, v)
+			}
 		}
 		env = agentic.SetEnvValue(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true")
 	case *muse.System:

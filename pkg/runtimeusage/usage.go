@@ -862,7 +862,10 @@ func probeBuiltInTarget(
 	if identity != nil {
 		canonicalHome = identity.Home
 	}
-	binEnv := BuildBinaryResolutionEnv(t.sys, callerEnv)
+	binEnv, allPathProtected := BuildBinaryResolutionEnvChecked(t.sys, callerEnv, roots)
+	if allPathProtected {
+		return withIdentityMeta(staticErrorRow(t.id, t.origin, t.vendor, t.harness, t.runtime, StatusError, "protected_root"), identity)
+	}
 	childEnv := BuildChildEnv(t.sys, callerEnv, canonicalHome, roots, denied)
 
 	sys := t.sys
