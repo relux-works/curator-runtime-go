@@ -3,6 +3,7 @@ package pluginsdk
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"path"
@@ -10,18 +11,22 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
 var (
-	pluginIDRe   = regexp.MustCompile(`^[a-z](?:[a-z0-9]|-[a-z0-9]){1,63}$`)
-	harnessIDRe  = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,63}$`)
-	vendorIDRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,63}$`)
-	envKeyRe     = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
-	providerIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	headerNameRe = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_` + "`" + `|~-]+$`)
-	capTokenRe   = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
-	sha256HexRe  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	pluginIDRe         = regexp.MustCompile(`^[a-z](?:[a-z0-9]|-[a-z0-9]){1,63}$`)
+	harnessIDRe        = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,63}$`)
+	vendorIDRe         = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,63}$`)
+	envKeyRe           = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	providerIDRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	headerNameRe       = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_` + "`" + `|~-]+$`)
+	capTokenRe         = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+	sha256HexRe        = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	strictRFC3339Re    = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$`)
+	strictUTCRFC3339Re = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$`)
 )
 
 // SanitizeDiagnostic removes ASCII control characters and Unicode bidi/zero-width
@@ -499,6 +504,56 @@ func ValidateVendorManifest(m *VendorManifestResult, expectedID string) error {
 		if _, ok := modelIDs[m.DefaultModel]; !ok {
 			return NewPluginError(ErrPluginInvalidResponse, fmt.Sprintf("default_model %q not declared in models", m.DefaultModel), "")
 		}
+	}
+	return nil
+}
+
+// HasUnsafeControlOrFormat reports whether s contains any Unicode control
+// character (C0 0x00..0x1F, DEL 0x7F, C1 0x80..0x9F including CSI U+009B),
+// Unicode format character (Cf, including bidi overrides and zero-width marks),
+// or Unicode line/paragraph separator (U+2028, U+2029).
+func HasUnsafeControlOrFormat(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateVendorUsage validates a curator-vendor-plugin/v1 "usage" op response
+// against schema bounds and semantic invariants (SPEC-004 & SPEC-006).
+func ValidateVendorUsage(u *VendorUsageResult) error {
+	if u == nil {
+		return NewPluginError(ErrPluginInvalidResponse, "nil vendor usage result", "")
+	}
+	if utf8.RuneCountInString(u.Summary) > 256 || HasUnsafeControlOrFormat(u.Summary) {
+		return NewPluginError(ErrPluginInvalidResponse, "vendor usage summary exceeds 256 runes or contains unsafe control/format characters", "")
+	}
+	if u.RemainingFraction != nil {
+		v := *u.RemainingFraction
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+			return NewPluginError(ErrPluginInvalidResponse, "vendor usage remaining_fraction out of [0, 1] bounds", "")
+		}
+	}
+	if u.ResetAt != "" {
+		if utf8.RuneCountInString(u.ResetAt) > 64 || HasUnsafeControlOrFormat(u.ResetAt) {
+			return NewPluginError(ErrPluginInvalidResponse, "vendor usage reset_at exceeds 64 runes or contains unsafe characters", "")
+		}
+		if !strictRFC3339Re.MatchString(u.ResetAt) {
+			return NewPluginError(ErrPluginInvalidResponse, "vendor usage reset_at must match strict RFC 3339 format", "")
+		}
+		parsed, err := time.Parse(time.RFC3339Nano, u.ResetAt)
+		if err != nil {
+			return NewPluginError(ErrPluginInvalidResponse, "vendor usage reset_at must be valid RFC 3339", "")
+		}
+		utc := parsed.UTC()
+		if utc.Year() < 1 || utc.Year() > 9999 || !strictUTCRFC3339Re.MatchString(utc.Format(time.RFC3339Nano)) {
+			return NewPluginError(ErrPluginInvalidResponse, "vendor usage reset_at must be representable as a 4-digit UTC RFC 3339 timestamp", "")
+		}
+	}
+	if !u.Supported && (u.RemainingFraction != nil || u.ResetAt != "") {
+		return NewPluginError(ErrPluginInvalidResponse, "vendor usage supported=false must not carry remaining_fraction or reset_at", "")
 	}
 	return nil
 }

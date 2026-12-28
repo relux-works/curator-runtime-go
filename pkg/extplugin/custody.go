@@ -196,7 +196,7 @@ func readTrustedConfigFile(absPath string, requireRootOwned bool) ([]byte, bool,
 	}
 	defer func() { _ = unix.Close(parentFD) }()
 
-	fd, err := unix.Openat(parentFD, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(parentFD, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, unix.ENOENT) {
 			return nil, false, nil
@@ -266,7 +266,7 @@ func VerifyAndStageBinaryContext(ctx context.Context, curatorHome, binaryPath, e
 	}
 	defer func() { _ = unix.Close(parentFD) }()
 
-	fd, err := unix.Openat(parentFD, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(parentFD, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, unix.ELOOP) {
 			return nil, pluginsdk.NewPluginError(pluginsdk.ErrPluginSymlinkRejected, fmt.Sprintf("plugin binary %q is a symlink", binaryPath), "")
@@ -354,7 +354,7 @@ func VerifyLaunchBinaryCustody(binaryPath string) error {
 	}
 	defer func() { _ = unix.Close(parentFD) }()
 
-	fd, err := unix.Openat(parentFD, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(parentFD, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return pluginsdk.NewPluginError(pluginsdk.ErrLaunchBinaryUntrusted, fmt.Sprintf("open launch binary %q: %v", binaryPath, err), "")
 	}

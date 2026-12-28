@@ -31,6 +31,7 @@ import (
 	"github.com/relux-works/curator-runtime-go/pkg/launchspec"
 	"github.com/relux-works/curator-runtime-go/pkg/pluginsdk"
 	"github.com/relux-works/curator-runtime-go/pkg/runtimecatalog"
+	"github.com/relux-works/curator-runtime-go/pkg/runtimeusage"
 	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 	"github.com/relux-works/curator-runtime-go/pkg/vendorplugin"
 )
@@ -58,7 +59,7 @@ func main() {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		_, _ = fmt.Fprintln(stdout, "curator-runtime (runtime-provider/v1): capabilities | drift | guide | home-plan | launch-compile | plugin-check | driver | version")
+		_, _ = fmt.Fprintln(stdout, "curator-runtime (runtime-provider/v1): capabilities | drift | guide | home-plan | launch-compile | plugin-check | driver | usage | version")
 		return 0
 	}
 	switch args[0] {
@@ -81,6 +82,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdPluginCheck(args[1:], stdout)
 	case "driver":
 		return cmdDriver(args[1:], stdin, stdout)
+	case "usage":
+		return cmdUsage(args[1:], stdout, stderr)
 	default:
 		return writeError(stdout, "unknown_subcommand", fmt.Sprintf("unknown subcommand %q", args[0]), 2)
 	}
@@ -1032,4 +1035,162 @@ func launchErrorCode(err error) string {
 	default:
 		return "launch_compile_failed"
 	}
+}
+
+type usageCLIArgs struct {
+	vendor      string
+	harness     string
+	timeout     time.Duration
+	curatorHome string
+	jsonOutput  bool
+}
+
+func isUsageFlagLikeValue(tok string) bool {
+	return strings.HasPrefix(tok, "-")
+}
+
+// parseUsageArgs implements the single grammar-aware CLI parser required by
+// SPEC-006 CR-USAGE-001 (handling -/--/=, --json=true|false last-wins before
+// --, rejecting flag-as-value, missing values, explicit empty values even if
+// later repeated, control chars, out-of-range timeouts, and positional args).
+func parseUsageArgs(args []string) (usageCLIArgs, bool, error) {
+	parsed := usageCLIArgs{
+		timeout: runtimeusage.DefaultTimeout,
+	}
+	var firstErr error
+	recordErr := func(msg string) {
+		if firstErr == nil {
+			firstErr = errors.New(msg)
+		}
+	}
+
+	i := 0
+	for i < len(args) {
+		tok := args[i]
+		if tok == "--" {
+			if i+1 < len(args) {
+				recordErr("positional arguments are not allowed")
+			}
+			break
+		}
+		if !strings.HasPrefix(tok, "-") || tok == "-" {
+			recordErr("positional arguments are not allowed")
+			i++
+			continue
+		}
+		raw := strings.TrimPrefix(tok, "--")
+		if raw == tok {
+			raw = strings.TrimPrefix(tok, "-")
+		}
+		name, eqVal, hasEq := strings.Cut(raw, "=")
+		switch name {
+		case "json":
+			if !hasEq {
+				parsed.jsonOutput = true
+			} else {
+				switch eqVal {
+				case "true":
+					parsed.jsonOutput = true
+				case "false":
+					parsed.jsonOutput = false
+				default:
+					recordErr("invalid --json boolean value")
+				}
+			}
+			i++
+		case "vendor", "harness", "timeout", "curator-home":
+			var val string
+			if hasEq {
+				val = eqVal
+				i++
+			} else {
+				if i+1 >= len(args) || isUsageFlagLikeValue(args[i+1]) {
+					recordErr("missing flag value")
+					i++
+					continue
+				}
+				val = args[i+1]
+				i += 2
+			}
+			if strings.TrimSpace(val) == "" || runtimeusage.HasUnsafeChars(val) {
+				recordErr("empty or unsafe flag value")
+				continue
+			}
+			switch name {
+			case "vendor":
+				parsed.vendor = strings.TrimSpace(val)
+			case "harness":
+				parsed.harness = strings.TrimSpace(val)
+			case "curator-home":
+				parsed.curatorHome = strings.TrimSpace(val)
+			case "timeout":
+				d, err := time.ParseDuration(strings.TrimSpace(val))
+				if err != nil || d < runtimeusage.MinTimeout || d > runtimeusage.MaxTimeout {
+					recordErr("timeout out of bounds (500ms..60s)")
+					continue
+				}
+				parsed.timeout = d
+			}
+		default:
+			recordErr("unknown flag")
+			i++
+		}
+	}
+	return parsed, parsed.jsonOutput, firstErr
+}
+
+func writeUsageError(jsonMode bool, stdout, stderr io.Writer, code string, exitCode int) int {
+	msg := runtimeusage.StaticCLIErrorMessage(code)
+	if jsonMode {
+		if writeJSON(stdout, errorEnvelope{
+			Protocol: protocolVersion,
+			Error:    apiError{Code: code, Message: msg},
+		}) != 0 {
+			return 1
+		}
+		return exitCode
+	}
+	if _, err := fmt.Fprintf(stderr, "curator-runtime usage: %s: %s\n", code, msg); err != nil {
+		return 1
+	}
+	return exitCode
+}
+
+func cmdUsage(args []string, stdout, stderr io.Writer) int {
+	parsed, jsonMode, parseErr := parseUsageArgs(args)
+	if parseErr != nil {
+		return writeUsageError(jsonMode, stdout, stderr, "invalid_flags", 2)
+	}
+	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+
+	rep, secretVariants, err := runtimeusage.Run(sigCtx, runtimeusage.Options{
+		Vendor:      parsed.vendor,
+		Harness:     parsed.harness,
+		Timeout:     parsed.timeout,
+		CuratorHome: parsed.curatorHome,
+		Env:         os.Environ(),
+	})
+	if err != nil {
+		var preErr *runtimeusage.PreProbeError
+		if errors.As(err, &preErr) && preErr != nil {
+			return writeUsageError(jsonMode, stdout, stderr, preErr.Code, preErr.ExitCode)
+		}
+		return writeUsageError(jsonMode, stdout, stderr, "config_unavailable", 1)
+	}
+
+	if jsonMode {
+		raw, err := runtimeusage.EncodeUsageJSONLine(&rep)
+		if err != nil {
+			return writeUsageError(true, stdout, stderr, "config_unavailable", 1)
+		}
+		if _, err := stdout.Write(raw); err != nil {
+			return 1
+		}
+		return 0
+	}
+	if err := runtimeusage.FormatTable(stdout, rep, secretVariants); err != nil {
+		return 1
+	}
+	return 0
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -589,5 +590,107 @@ func TestCapabilitiesExternalHarnessTargetedPluginCheckAndLockedNative(t *testin
 		if code != 1 || got.Error.Code != "permission_locked" {
 			t.Fatalf("%s locked-native expected permission_locked, exit=%d out=%s", tc.name, code, out.String())
 		}
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write boom") }
+
+func TestUsageCLIGrammarChannelsAndExitCodes(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.Chmod(dir, 0o700)
+	curHome := filepath.Join(dir, "curator")
+	_ = os.MkdirAll(curHome, 0o700)
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir) // Empty PATH so missing CLIs return fast deterministic unavailable!
+
+	// 1. Flag grammar & exit code 2 negatives with strict stdout/stderr channel exclusivity!
+	badCases := []struct {
+		name     string
+		args     []string
+		wantJSON bool
+	}{
+		{"unknown_flag_plain", []string{"usage", "--bogus"}, false},
+		{"unknown_flag_json", []string{"usage", "--bogus", "--json"}, true},
+		{"unknown_flag_single_dash_json", []string{"usage", "--bogus", "-json"}, true},
+		{"unknown_flag_json_eq_true", []string{"usage", "--bogus", "--json=true"}, true},
+		{"malformed_json_bool_plain", []string{"usage", "--json=maybe"}, false},
+		{"malformed_json_bool_after_true", []string{"usage", "--json=true", "--json=maybe"}, true},
+		{"json_false_last_wins", []string{"usage", "--json", "--bogus", "--json=false"}, false},
+		{"flag_as_value", []string{"usage", "--vendor", "--json"}, true},
+		{"empty_before_repeat", []string{"usage", "--vendor=", "--vendor", "openai", "--json"}, true},
+		{"timeout_too_low", []string{"usage", "--timeout", "100ms", "--json"}, true},
+		{"timeout_too_high", []string{"usage", "--timeout", "61s"}, false},
+		{"positional_after_sep", []string{"usage", "--json", "--", "extra"}, true},
+		{"control_char_in_vendor", []string{"usage", "--vendor", "open\x1bai", "--json"}, true},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errBuf bytes.Buffer
+			code := run(tc.args, strings.NewReader(""), &out, &errBuf)
+			if code != 2 {
+				t.Fatalf("%s: exit=%d want 2 (out=%q err=%q)", tc.name, code, out.String(), errBuf.String())
+			}
+			if tc.wantJSON {
+				if errBuf.Len() != 0 {
+					t.Fatalf("%s: --json error wrote to stderr: %q", tc.name, errBuf.String())
+				}
+				var env errorEnvelope
+				if err := json.Unmarshal(out.Bytes(), &env); err != nil || env.Error.Code != "invalid_flags" {
+					t.Fatalf("%s: expected JSON invalid_flags on stdout, got %q", tc.name, out.String())
+				}
+			} else {
+				if out.Len() != 0 || !strings.Contains(errBuf.String(), "invalid_flags") {
+					t.Fatalf("%s: plain error expected stderr only with invalid_flags, out=%q err=%q", tc.name, out.String(), errBuf.String())
+				}
+			}
+		})
+	}
+
+	// Failing output writer on invalid flags MUST propagate write failure as exit 1 (P2-1).
+	if code := run([]string{"usage", "--bogus", "--json"}, strings.NewReader(""), failingWriter{}, &bytes.Buffer{}); code != 1 {
+		t.Fatalf("failing JSON error writer expected exit 1, got %d", code)
+	}
+	if code := run([]string{"usage", "--bogus"}, strings.NewReader(""), &bytes.Buffer{}, failingWriter{}); code != 1 {
+		t.Fatalf("failing stderr error writer expected exit 1, got %d", code)
+	}
+
+	// 2. Exit code 1: unknown vendor & incompatible built-in pair.
+	var out, errBuf bytes.Buffer
+	code := run([]string{"usage", "--curator-home", curHome, "--vendor", "nonexistent", "--json"}, strings.NewReader(""), &out, &errBuf)
+	if code != 1 || errBuf.Len() != 0 || !strings.Contains(out.String(), `"unknown_vendor"`) {
+		t.Fatalf("unknown vendor expected exit 1 JSON on stdout, code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	code = run([]string{"usage", "--curator-home", curHome, "--vendor", "openai", "--harness", "claude_code"}, strings.NewReader(""), &out, &errBuf)
+	if code != 1 || out.Len() != 0 || !strings.Contains(errBuf.String(), "incompatible_filter") {
+		t.Fatalf("incompatible pair expected exit 1 stderr, code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+
+	// 3. Valid partial JSON report (exit 0!, including -json, --json=true, and equals-form flags!) + table + write failure (exit 1!).
+	for _, okArgs := range [][]string{
+		{"usage", "--curator-home", curHome, "--harness", "kimi_code", "--json", "--"},
+		{"usage", "--curator-home=" + curHome, "--vendor=moonshot", "--harness=kimi_code", "--timeout=5s", "-json"},
+		{"usage", "--curator-home=" + curHome, "--harness=kimi_code", "--json=true"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		code = run(okArgs, strings.NewReader(""), &out, &errBuf)
+		if code != 0 || errBuf.Len() != 0 || !strings.Contains(out.String(), `"schema":"curator-runtime-usage/v1"`) || !strings.Contains(out.String(), `"usage_unsupported"`) {
+			t.Fatalf("args %v expected exit 0 valid partial JSON, code=%d out=%q err=%q", okArgs, code, out.String(), errBuf.String())
+		}
+	}
+	out.Reset()
+	errBuf.Reset()
+	code = run([]string{"usage", "--curator-home", curHome, "--harness", "kimi_code", "--json=false"}, strings.NewReader(""), &out, &errBuf)
+	if code != 0 || errBuf.Len() != 0 || !strings.Contains(out.String(), "PROVIDER") || !strings.Contains(out.String(), "kimi_code") {
+		t.Fatalf("kimi_code table expected exit 0 plain table, code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	errBuf.Reset()
+	code = run([]string{"usage", "--curator-home", curHome, "--harness", "kimi_code", "--json"}, strings.NewReader(""), failingWriter{}, &errBuf)
+	if code != 1 {
+		t.Fatalf("failing stdout writer expected exit 1, got %d", code)
 	}
 }

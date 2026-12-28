@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -937,5 +938,197 @@ func TestGuideAggregateDeadlineCancellationAndZeroModel32MaxHarnessesBudget(t *t
 		t.Fatalf("expected framed 32-harness report <= 512 KiB, got %v", err)
 	} else if len(framed) > extplugin.MaxGuideReportBytes {
 		t.Fatalf("framed len %d > %d", len(framed), extplugin.MaxGuideReportBytes)
+	}
+}
+
+func TestCallVendorUsageContractAndFIFOCustodyNonBlock(t *testing.T) {
+	dir := makePrivateTempDir(t)
+	curHome := filepath.Join(dir, "curator")
+	_ = os.MkdirAll(curHome, 0o700)
+
+	// 1. FIFO config file MUST fail immediately via O_NONBLOCK without hanging!
+	fifoHome := filepath.Join(dir, "fifo-home")
+	_ = os.MkdirAll(fifoHome, 0o700)
+	fifoCfg := filepath.Join(fifoHome, "config.json")
+	if err := syscall.Mkfifo(fifoCfg, 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+	if _, err := extplugin.LoadEffectiveRegistry(fifoHome, filepath.Join(dir, "absent-sys.json")); err == nil {
+		t.Fatalf("expected FIFO config.json rejected immediately")
+	} else if pe, ok := extplugin.AsPluginError(err); !ok || pe.Code != pluginsdk.ErrPluginPathUntrusted {
+		t.Fatalf("expected plugin_path_untrusted for FIFO config, got %v", err)
+	}
+
+	// 2. CallVendorUsage & CallVendorManifestForUsage:
+	// - allow_usage_env=false passes ZERO secrets; allow_usage_env=true passes ONLY intersected allowed env;
+	// - BROWSER=/usr/bin/false + NO_BROWSER=1 pinned on BOTH manifest and usage;
+	// - pipe-free AND pipe-holding descendants are reaped on BOTH manifest and usage (non-skipping marker checks!).
+	manifestPipeFreePID := filepath.Join(dir, "manifest-pf.pid")
+	manifestPipeHoldPID := filepath.Join(dir, "manifest-ph.pid")
+	usagePipeFreePID := filepath.Join(dir, "usage-pf.pid")
+	usagePipeHoldPID := filepath.Join(dir, "usage-ph.pid")
+	noSpawnMarker := filepath.Join(dir, "no-spawn")
+	plugScript := fmt.Sprintf(`#!/bin/sh
+read -r req
+if [ "$BROWSER" != "/usr/bin/false" ] || [ "$NO_BROWSER" != "1" ]; then exit 41; fi
+if [ -n "$UNRELATED_SECRET" ] || [ -n "$DENIED_PTR" ]; then exit 42; fi
+case "$req" in
+  *'"op":"manifest"'*)
+    if [ -n "$GRANTED_KEY" ]; then exit 43; fi
+    (sleep 30 </dev/null >/dev/null 2>&1) &
+    echo $! > %q
+    printf '{"protocol":"curator-vendor-plugin/v1","op":"manifest","ok":true,"result":{"id":"usage-v","display_name":"UsageV","version":"1.0.0","wire_protocols":["openai_responses"],"compatible_harnesses":["codex_cli"],"auth_env_vars":["GRANTED_KEY","DENIED_PTR"],"models":[{"id":"m1","wire_protocol":"openai_responses","effort_support":"none"}],"supports_usage":true}}\n'
+    ;;
+  *'"op":"usage"'*)
+    (sleep 30 </dev/null >/dev/null 2>&1) &
+    echo $! > %q
+    if [ -n "$GRANTED_KEY" ]; then
+      printf '{"protocol":"curator-vendor-plugin/v1","op":"usage","ok":true,"result":{"supported":true,"summary":"with-env","remaining_fraction":0.8}}\n'
+    else
+      printf '{"protocol":"curator-vendor-plugin/v1","op":"usage","ok":true,"result":{"supported":true,"summary":"no-env","remaining_fraction":0.5}}\n'
+    fi
+    ;;
+esac
+`, manifestPipeFreePID, usagePipeFreePID)
+	// Pipe-holding descendant script: spawns grandchild holding stdout/stderr open on BOTH manifest AND usage!
+	pipeHoldScript := fmt.Sprintf(`#!/bin/sh
+read -r req
+case "$req" in
+  *'"op":"manifest"'*)
+    (sleep 30) &
+    echo $! > %q
+    printf '{"protocol":"curator-vendor-plugin/v1","op":"manifest","ok":true,"result":{"id":"pipehold-v","display_name":"PipeHold","version":"1.0.0","wire_protocols":["openai_responses"],"compatible_harnesses":["codex_cli"],"models":[{"id":"m1","wire_protocol":"openai_responses","effort_support":"none"}],"supports_usage":true}}\n'
+    ;;
+  *'"op":"usage"'*)
+    (sleep 30) &
+    echo $! > %q
+    printf '{"protocol":"curator-vendor-plugin/v1","op":"usage","ok":true,"result":{"supported":true,"summary":"ok"}}\n'
+    ;;
+esac
+`, manifestPipeHoldPID, usagePipeHoldPID)
+	// Failing usage plugin (exits 1 after receiving authorized secret) -> ForwardedSecrets MUST still be returned!
+	failUsageScript := `#!/bin/sh
+read -r req
+case "$req" in
+  *'"op":"manifest"'*)
+    printf '{"protocol":"curator-vendor-plugin/v1","op":"manifest","ok":true,"result":{"id":"fail-env","display_name":"FailEnv","version":"1.0.0","wire_protocols":["openai_responses"],"compatible_harnesses":["codex_cli"],"auth_env_vars":["GRANTED_KEY"],"models":[{"id":"m1","wire_protocol":"openai_responses","effort_support":"none"}],"supports_usage":true}}\n'
+    ;;
+  *'"op":"usage"'*)
+    exit 1
+    ;;
+esac
+`
+	pBin, pSum := writeExecutable(t, dir, "usage-v", plugScript, 0o700)
+	pHold, sHold := writeExecutable(t, dir, "pipehold-v", pipeHoldScript, 0o700)
+	pFail, sFail := writeExecutable(t, dir, "fail-env", failUsageScript, 0o700)
+	pNoSup, sNoSup := writeExecutable(t, dir, "nosup-v", fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 99\n", noSpawnMarker), 0o700)
+
+	fTrue := true
+	fFalse := false
+	rawCfg, _ := json.Marshal(map[string]any{
+		"schema_version": 12,
+		"plugins": map[string]any{
+			"vendors": map[string]any{
+				"usage-v":    map[string]any{"binary": pBin, "sha256": pSum, "allowed_auth_env": []string{"GRANTED_KEY", "DENIED_PTR"}, "allow_usage_env": fFalse},
+				"usage-env":  map[string]any{"binary": pBin, "sha256": pSum, "allowed_auth_env": []string{"GRANTED_KEY", "DENIED_PTR"}, "allow_usage_env": fTrue},
+				"fail-env":   map[string]any{"binary": pFail, "sha256": sFail, "allowed_auth_env": []string{"GRANTED_KEY"}, "allow_usage_env": fTrue},
+				"pipehold-v": map[string]any{"binary": pHold, "sha256": sHold, "timeout_seconds": 10},
+				"nosup-v":    map[string]any{"binary": pNoSup, "sha256": sNoSup},
+			},
+		},
+	})
+	_ = os.WriteFile(filepath.Join(curHome, "config.json"), rawCfg, 0o600)
+	reg, err := extplugin.LoadEffectiveRegistry(curHome, filepath.Join(dir, "absent-sys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertPIDDead := func(label, path string) {
+		t.Helper()
+		rawPID, rerr := os.ReadFile(path)
+		if rerr != nil {
+			t.Fatalf("%s: expected grandchild PID marker %s to exist: %v", label, path, rerr)
+		}
+		var pid int
+		if n, serr := fmt.Sscanf(strings.TrimSpace(string(rawPID)), "%d", &pid); serr != nil || n != 1 || pid <= 0 {
+			t.Fatalf("%s: failed to parse grandchild PID from %q: %v", label, string(rawPID), serr)
+		}
+		dl := time.Now().Add(2 * time.Second)
+		for time.Now().Before(dl) {
+			if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatalf("%s: grandchild pid %d survived unconditional -pgid cleanup", label, pid)
+	}
+
+	ctx := context.Background()
+	baseEnv := []string{"PATH=/usr/bin:/bin", "HOME=" + dir}
+	hostEnv := []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GRANTED_KEY=SecretToken12345", "DENIED_PTR=BlockedVal", "UNRELATED_SECRET=LeakMeNot"}
+	denied := map[string]bool{"DENIED_PTR": true}
+
+	// supports_usage=false MUST fail ErrUsageUnsupported without spawning!
+	if _, err := reg.CallVendorUsage(ctx, "nosup-v", &pluginsdk.VendorManifestResult{ID: "nosup-v", SupportsUsage: false}, extplugin.UsageInvocation{BaseEnv: baseEnv, HostEnv: hostEnv}); err == nil {
+		t.Fatalf("expected ErrUsageUnsupported")
+	} else if pe, ok := extplugin.AsPluginError(err); !ok || pe.Code != pluginsdk.ErrUsageUnsupported {
+		t.Fatalf("expected %s, got %v", pluginsdk.ErrUsageUnsupported, err)
+	}
+	if _, err := os.Stat(noSpawnMarker); !os.IsNotExist(err) {
+		t.Fatalf("supports_usage=false spawned plugin subprocess")
+	}
+
+	// Manifest for usage runs with explicit baseEnv + BROWSER=/usr/bin/false and zero GRANTED_KEY,
+	// AND kills pipe-free descendant on completion!
+	man, err := reg.CallVendorManifestForUsage(ctx, "usage-v", baseEnv)
+	if err != nil || !man.SupportsUsage {
+		t.Fatalf("CallVendorManifestForUsage: %v (%+v)", err, man)
+	}
+	assertPIDDead("manifest_pipe_free", manifestPipeFreePID)
+
+	// allow_usage_env=false -> zero secrets forwarded AND pipe-free descendant killed!
+	resNoEnv, err := reg.CallVendorUsage(ctx, "usage-v", &man, extplugin.UsageInvocation{BaseEnv: baseEnv, HostEnv: hostEnv, DeniedEnvKeys: denied})
+	if err != nil || resNoEnv.Result.Summary != "no-env" || len(resNoEnv.ForwardedSecrets) != 0 {
+		t.Fatalf("allow_usage_env=false unexpected: err=%v res=%+v", err, resNoEnv)
+	}
+	assertPIDDead("usage_pipe_free", usagePipeFreePID)
+
+	// Pipe-holding descendants holding stdout/stderr open are reaped cleanly on BOTH manifest AND usage!
+	manHold, err := reg.CallVendorManifestForUsage(ctx, "pipehold-v", baseEnv)
+	if err != nil {
+		t.Fatalf("pipehold manifest: %v", err)
+	}
+	assertPIDDead("manifest_pipe_holding", manifestPipeHoldPID)
+	resHold, err := reg.CallVendorUsage(ctx, "pipehold-v", &manHold, extplugin.UsageInvocation{BaseEnv: baseEnv, HostEnv: hostEnv})
+	if err != nil || resHold.Result.Summary != "ok" {
+		t.Fatalf("pipehold usage unexpected: err=%v res=%+v", err, resHold)
+	}
+	assertPIDDead("usage_pipe_holding", usagePipeHoldPID)
+
+	// Post-start failed usage call MUST preserve ForwardedSecrets for downstream report-wide privacy audit!
+	manFail, err := reg.CallVendorManifestForUsage(ctx, "fail-env", baseEnv)
+	if err != nil {
+		t.Fatalf("fail-env manifest: %v", err)
+	}
+	resFail, err := reg.CallVendorUsage(ctx, "fail-env", &manFail, extplugin.UsageInvocation{BaseEnv: baseEnv, HostEnv: hostEnv})
+	if err == nil || len(resFail.ForwardedSecrets) != 1 || resFail.ForwardedSecrets[0] != "SecretToken12345" {
+		t.Fatalf("post-start failed usage call must return error AND preserve ForwardedSecrets, got err=%v res=%+v", err, resFail)
+	}
+
+	// Pre-start cancelled usage call MUST NOT report ForwardedSecrets (process never started!).
+	preCancelCtx, preCancel := context.WithCancel(context.Background())
+	preCancel()
+	resPreFail, err := reg.CallVendorUsage(preCancelCtx, "fail-env", &manFail, extplugin.UsageInvocation{BaseEnv: baseEnv, HostEnv: hostEnv})
+	if err == nil || len(resPreFail.ForwardedSecrets) != 0 {
+		t.Fatalf("pre-start cancelled usage call must return error with 0 ForwardedSecrets, got err=%v res=%+v", err, resPreFail)
+	}
+
+	// allow_usage_env=true -> ONLY GRANTED_KEY forwarded (DENIED_PTR excluded), ForwardedSecrets recorded!
+	manEnv := man
+	manEnv.ID = "usage-env"
+	resWithEnv, err := reg.CallVendorUsage(ctx, "usage-env", &manEnv, extplugin.UsageInvocation{BaseEnv: baseEnv, HostEnv: hostEnv, DeniedEnvKeys: denied})
+	if err != nil || resWithEnv.Result.Summary != "with-env" || len(resWithEnv.ForwardedSecrets) != 1 || resWithEnv.ForwardedSecrets[0] != "SecretToken12345" {
+		t.Fatalf("allow_usage_env=true unexpected: err=%v res=%+v", err, resWithEnv)
 	}
 }

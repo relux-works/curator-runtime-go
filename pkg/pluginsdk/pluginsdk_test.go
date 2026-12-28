@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 
@@ -365,6 +366,51 @@ func TestServeHarnessValidatesPlanLaunchAndEnvelopeExclusivity(t *testing.T) {
 	} {
 		if err := pluginsdk.ValidateResponseEnvelope(bad); err == nil {
 			t.Fatalf("%s: expected ValidateResponseEnvelope failure", name)
+		}
+	}
+}
+
+func TestValidateVendorUsage(t *testing.T) {
+	fPtr := func(v float64) *float64 { return &v }
+	for name, good := range map[string]*pluginsdk.VendorUsageResult{
+		"full":         {Supported: true, Summary: "Pro tier: 42% left", RemainingFraction: fPtr(0.42), ResetAt: "2026-12-29T00:00:00Z"},
+		"nnbsp_u202f":  {Supported: true, Summary: "50\u202f% left", RemainingFraction: fPtr(0.50), ResetAt: "2026-12-29T00:00:00.500Z"},
+		"unass_u2065":  {Supported: true, Summary: "50\u2065% left", RemainingFraction: fPtr(0.50)},
+		"zero_frac":    {Supported: true, RemainingFraction: fPtr(0.0)},
+		"one_frac":     {Supported: true, RemainingFraction: fPtr(1.0), ResetAt: "2026-12-29T03:00:00+03:00"},
+		"summary_only": {Supported: true, Summary: strings.Repeat("é", 256)},
+		"reset_only":   {Supported: true, ResetAt: "2026-12-29T00:00:00Z"},
+		"unsupported":  {Supported: false},
+	} {
+		if err := pluginsdk.ValidateVendorUsage(good); err != nil {
+			t.Fatalf("%s: valid VendorUsageResult rejected: %v", name, err)
+		}
+	}
+	for name, bad := range map[string]*pluginsdk.VendorUsageResult{
+		"nil":                 nil,
+		"neg_frac":            {Supported: true, RemainingFraction: fPtr(-0.01)},
+		"gt_one_frac":         {Supported: true, RemainingFraction: fPtr(1.01)},
+		"nan_frac":            {Supported: true, RemainingFraction: fPtr(math.NaN())},
+		"inf_frac":            {Supported: true, RemainingFraction: fPtr(math.Inf(1))},
+		"summary_257_runes":   {Supported: true, Summary: strings.Repeat("é", 257)},
+		"summary_esc":         {Supported: true, Summary: "bad\x1b[31m"},
+		"summary_csi_c1":      {Supported: true, Summary: "bad\u009b31m"},
+		"summary_soft_hyphen": {Supported: true, Summary: "bad\u00adx"},
+		"summary_tag_e0001":   {Supported: true, Summary: "bad\U000e0001x"},
+		"summary_bidi":        {Supported: true, Summary: "bad\u202e"},
+		"summary_alm_u061c":   {Supported: true, Summary: "bad\u061c"},
+		"summary_linesep":     {Supported: true, Summary: "bad\u2028x"},
+		"bad_reset":           {Supported: true, ResetAt: "not-a-timestamp"},
+		"year_10000_utc":      {Supported: true, ResetAt: "9999-12-31T23:30:00-01:00"},
+		"year_0000_utc":       {Supported: true, ResetAt: "0000-01-01T00:00:00+01:00"},
+		"bad_tz_offset":       {Supported: true, ResetAt: "2026-12-29T00:00:00+24:00"},
+		"lowercase_z":         {Supported: true, ResetAt: "2026-12-29T00:00:00z"},
+		"long_reset":          {Supported: true, ResetAt: strings.Repeat("2", 65)},
+		"unsup_with_frac":     {Supported: false, RemainingFraction: fPtr(0.5)},
+		"unsup_with_reset":    {Supported: false, ResetAt: "2026-12-29T00:00:00Z"},
+	} {
+		if err := pluginsdk.ValidateVendorUsage(bad); err == nil {
+			t.Fatalf("%s: invalid VendorUsageResult accepted", name)
 		}
 	}
 }

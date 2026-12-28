@@ -1,0 +1,419 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://relux-works.dev/schemas/curator-runtime-usage-v1.schema.json",
+  "title": "Curator Runtime Live Provider Quota Usage Report v1 (curator-runtime-usage/v1)",
+  "description": "Closed, TUI-ready JSON wire schema emitted by `curator-runtime usage --json`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol",
+    "provider",
+    "schema",
+    "generated_at",
+    "timeout_ms",
+    "partial",
+    "truncated",
+    "providers"
+  ],
+  "properties": {
+    "protocol": { "const": "runtime-provider/v1" },
+    "provider": { "const": "curator-runtime" },
+    "schema": { "const": "curator-runtime-usage/v1" },
+    "generated_at": { "$ref": "#/$defs/UTCTimestamp" },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 500,
+      "maximum": 60000
+    },
+    "partial": { "type": "boolean" },
+    "truncated": { "type": "boolean" },
+    "providers": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/ProviderUsage" }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "required": ["truncated"],
+        "properties": {
+          "truncated": { "const": true }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "partial": { "const": true }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["providers"],
+        "properties": {
+          "providers": {
+            "type": "array",
+            "contains": {
+              "type": "object",
+              "required": ["status"],
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": ["unavailable", "unauthenticated", "unsupported", "error"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "partial": { "const": true }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["truncated", "providers"],
+        "properties": {
+          "truncated": { "const": false },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["status"],
+              "properties": {
+                "status": { "const": "ok" }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "partial": { "const": false }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "UTCTimestamp": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 35,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+    },
+    "AccountKey": {
+      "type": "string",
+      "minLength": 9,
+      "maxLength": 72,
+      "pattern": "^(?:[a-f0-9]{16}|runtime-[a-z0-9][a-z0-9_-]{0,63})$"
+    },
+    "SafeHomeDisplay": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^~(?:/[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0001}\\u{e0020}-\\u{e007f}]{1,254})?$"
+    },
+    "SafeText32": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0001}\\u{e0020}-\\u{e007f}]+$"
+    },
+    "SafeText64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0001}\\u{e0020}-\\u{e007f}]+$"
+    },
+    "SafeText128": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0001}\\u{e0020}-\\u{e007f}]+$"
+    },
+    "SafeText256": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0001}\\u{e0020}-\\u{e007f}]+$"
+    },
+    "UsageCredits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["balance", "unit", "unlimited"],
+      "properties": {
+        "balance": { "type": "number", "minimum": 0 },
+        "unit": { "$ref": "#/$defs/SafeText32" },
+        "unlimited": { "type": "boolean" }
+      }
+    },
+    "UsageWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/SafeText64" },
+        "kind": { "$ref": "#/$defs/SafeText64" },
+        "label": { "$ref": "#/$defs/SafeText128" },
+        "pool": { "$ref": "#/$defs/SafeText128" },
+        "window_minutes": { "type": "integer", "minimum": 1 },
+        "window_label": { "$ref": "#/$defs/SafeText32" },
+        "used_pct": { "type": "number", "minimum": 0 },
+        "remaining_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "reset_at": { "$ref": "#/$defs/UTCTimestamp" },
+        "observed_at": { "$ref": "#/$defs/UTCTimestamp" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": ["used_pct"],
+            "properties": {
+              "used_pct": { "type": "number", "exclusiveMinimum": 100 }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "remaining_pct": false
+            }
+          }
+        }
+      ]
+    },
+    "UnsupportedErrorCode": {
+      "type": "string",
+      "enum": [
+        "usage_unsupported",
+        "version_unsupported",
+        "capability_unsupported",
+        "slash_unsupported",
+        "plan_not_ready"
+      ]
+    },
+    "UnauthenticatedErrorCode": {
+      "type": "string",
+      "enum": [
+        "unauthenticated",
+        "subscription_missing",
+        "missing_auth_env"
+      ]
+    },
+    "UnavailableErrorCode": {
+      "type": "string",
+      "enum": [
+        "binary_not_found",
+        "path_required",
+        "probe_timeout",
+        "tool_release_undetected",
+        "no_observation",
+        "exec_failed",
+        "plugin_disabled",
+        "plugin_timeout",
+        "plugin_exec_failed",
+        "runtime_not_preflighted"
+      ]
+    },
+    "ErrorStatusCode": {
+      "type": "string",
+      "enum": [
+        "privacy_violation",
+        "protected_root",
+        "symlink_limit",
+        "binary_search_invalid",
+        "binary_evidence_invalid",
+        "home_invalid",
+        "response_too_large",
+        "stderr_overflow",
+        "response_missing",
+        "payload_invalid",
+        "payload_missing",
+        "envelope_missing",
+        "model_turn_spent",
+        "home_mismatch",
+        "rpc_error",
+        "limit_id_missing",
+        "limit_id_mismatch",
+        "percent_missing",
+        "lane_missing",
+        "scope_invalid",
+        "zone_unknown",
+        "reset_invalid",
+        "fraction_missing",
+        "command_invalid",
+        "window_invalid",
+        "out_of_range",
+        "clock_skew",
+        "key_mismatch",
+        "schema_unsupported",
+        "state_invalid",
+        "source_invalid",
+        "ttl_invalid",
+        "basis_required",
+        "failure_required",
+        "authentication_invalid",
+        "observation_mismatch",
+        "failure_history_invalid",
+        "digest_mismatch",
+        "read_time_required",
+        "incompatible_harness",
+        "incompatible_vendor",
+        "unknown_model",
+        "effort_invalid",
+        "plugin_hash_mismatch",
+        "plugin_path_untrusted",
+        "plugin_symlink_rejected",
+        "plugin_permissions_untrusted",
+        "plugin_hardlink_rejected",
+        "plugin_binary_too_large",
+        "plugin_request_too_large",
+        "plugin_response_too_large",
+        "plugin_stderr_too_large",
+        "plugin_protocol_mismatch",
+        "plugin_invalid_response",
+        "unauthorized_auth_env",
+        "read_failure"
+      ]
+    },
+    "ProviderUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "origin", "status", "authenticated", "stale", "windows"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "origin": { "type": "string", "enum": ["builtin", "plugin"] },
+        "vendor": { "$ref": "#/$defs/Identifier" },
+        "harness": { "$ref": "#/$defs/Identifier" },
+        "runtime": { "$ref": "#/$defs/Identifier" },
+        "account": { "$ref": "#/$defs/AccountKey" },
+        "home_display": { "$ref": "#/$defs/SafeHomeDisplay" },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "unavailable", "unauthenticated", "unsupported", "error"]
+        },
+        "authenticated": {
+          "type": "string",
+          "enum": ["yes", "no", "unknown"]
+        },
+        "plan": { "$ref": "#/$defs/SafeText64" },
+        "source": { "$ref": "#/$defs/SafeText64" },
+        "stale": { "type": "boolean" },
+        "observed_at": { "$ref": "#/$defs/UTCTimestamp" },
+        "retrieved_at": { "$ref": "#/$defs/UTCTimestamp" },
+        "ttl_s": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "summary": { "$ref": "#/$defs/SafeText256" },
+        "windows": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/UsageWindow" }
+        },
+        "credits": { "$ref": "#/$defs/UsageCredits" },
+        "error_code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "hint": { "$ref": "#/$defs/SafeText256" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": ["status"],
+            "properties": { "status": { "const": "ok" } }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "error_code": false,
+              "hint": false
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["status"],
+            "properties": { "status": { "const": "unsupported" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["error_code"],
+            "properties": {
+              "error_code": { "$ref": "#/$defs/UnsupportedErrorCode" },
+              "windows": { "type": "array", "maxItems": 0 },
+              "credits": false,
+              "summary": false
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["status"],
+            "properties": { "status": { "const": "unauthenticated" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["error_code"],
+            "properties": {
+              "error_code": { "$ref": "#/$defs/UnauthenticatedErrorCode" },
+              "windows": { "type": "array", "maxItems": 0 },
+              "credits": false,
+              "summary": false
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["status"],
+            "properties": { "status": { "const": "unavailable" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["error_code"],
+            "properties": {
+              "error_code": { "$ref": "#/$defs/UnavailableErrorCode" },
+              "windows": { "type": "array", "maxItems": 0 },
+              "credits": false,
+              "summary": false
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["status"],
+            "properties": { "status": { "const": "error" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["error_code"],
+            "properties": {
+              "error_code": { "$ref": "#/$defs/ErrorStatusCode" },
+              "windows": { "type": "array", "maxItems": 0 },
+              "credits": false,
+              "summary": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

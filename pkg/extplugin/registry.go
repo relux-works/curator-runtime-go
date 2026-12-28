@@ -1,6 +1,7 @@
 package extplugin
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -134,11 +135,26 @@ func DefaultCuratorHome(env []string) string {
 //
 // Pass systemConfigPath == "" to use DefaultSystemConfigPath.
 func LoadEffectiveRegistry(curatorHome, systemConfigPath string) (*EffectiveRegistry, error) {
+	return LoadEffectiveRegistryContext(context.Background(), curatorHome, systemConfigPath)
+}
+
+// LoadEffectiveRegistryContext executes LoadEffectiveRegistry while checking
+// ctx cancellation between preparation stages (SPEC-006 CR-USAGE-006).
+func LoadEffectiveRegistryContext(ctx context.Context, curatorHome, systemConfigPath string) (*EffectiveRegistry, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(systemConfigPath) == "" {
 		systemConfigPath = DefaultSystemConfigPath
 	}
 	sysPlugins, sysLocks, err := loadConfigLayerPlugins(systemConfigPath, true)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var userPath string
@@ -151,9 +167,15 @@ func LoadEffectiveRegistry(curatorHome, systemConfigPath string) (*EffectiveRegi
 			return nil, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	merged := mergePluginsConfig(sysPlugins, userPlugins, sysLocks)
 	if err := ValidateEffectivePlugins(&merged); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	digest, err := CanonicalPluginsSHA256(&merged)
