@@ -11,7 +11,7 @@
   tests cover 0.174.0 under `permission-grammar-v3`, interactive
   `resume --last`, `exec`, `-m`, `-c` and the bypass flag. A help-contract
   test checks an installed codex-cli 0.174.x and skips when none is present.
-- Security hardening (`cmd/haligward-pantheon` & `pkg/capabilitydrift`):
+- Security hardening (`cmd/curator-runtime` & `pkg/capabilitydrift`):
   `launch-compile` no longer falls back to `os.Environ()` when `req.Env` is
   omitted or empty (uses strictly a minimal `PATH`/`HOME`/`USER` lookup
   allowlist and strips host lookup vars from `res.Env` when `req.Env` is

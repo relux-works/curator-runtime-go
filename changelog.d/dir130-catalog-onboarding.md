@@ -1,6 +1,6 @@
-- Pantheon now reads standalone operator catalogs from `~/.haligward/`.
-  Move `catalog.toml`, `runtimes.toml` and `engines.toml` from `~/.curator/`
-  and remove the legacy entries to clear migration refusals.
+- Curator Runtime now reads standalone operator catalogs from `~/.curator/`.
+  Move `catalog.toml`, `runtimes.toml` and `engines.toml` from `~/.haligward/`
+  to `~/.curator/` and remove the legacy entries to clear migration refusals.
 - `capabilities` exposes the compiled model catalog. Interactive launches
   validate the full operator catalog, resolve aliases, apply Claude Code
   context windows and report structured catalog errors. A pinned native

@@ -5,7 +5,7 @@
   ordered effort vocabulary `low..max`, `LifecycleCurrent`, `Unmeasured`, no
   alias retargeting so `astra` → `gpt-6-astra` and `sol` → `gpt-6.1-sol` stay
   unchanged).
-- Exclude `persistent` alongside `ultra` from Pantheon's accepted ordered
+- Exclude `persistent` alongside `ultra` from Curator Runtime's accepted ordered
   reasoning-depth vocabulary (`minimal..max`): like `ultra` (sub-agent
   delegation mode), `persistent` on `gpt-6.3-astra` is an orthogonal 24-hour
   persistent turn-budget autonomous execution mode (`persistent_turn_budget` /
