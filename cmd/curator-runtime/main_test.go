@@ -694,3 +694,113 @@ func TestUsageCLIGrammarChannelsAndExitCodes(t *testing.T) {
 		t.Fatalf("failing stdout writer expected exit 1, got %d", code)
 	}
 }
+
+func TestLaunchCompileCompactionAcceptedAndResultFrozen(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.Chmod(dir, 0o700)
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte("#!/bin/sh\necho '1.5.21'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	curHome := filepath.Join(dir, "curator-home")
+	if err := os.MkdirAll(curHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(curHome, "config.json"), []byte(`{"schema_version":12}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envList := []string{"HOME=" + dir, "PATH=" + binDir + ":/usr/bin:/bin"}
+
+	compile := func(spec map[string]any) (int, map[string]any) {
+		payload, err := json.Marshal(map[string]any{
+			"spec":         spec,
+			"home":         filepath.Join(dir, "managed"),
+			"env":          envList,
+			"curator_home": curHome,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errBuf bytes.Buffer
+		code := run([]string{"launch-compile"}, bytes.NewReader(payload), &out, &errBuf)
+		var decoded map[string]any
+		if err := json.Unmarshal(out.Bytes(), &decoded); err != nil {
+			t.Fatalf("invalid JSON output (code=%d): %q (%v)", code, out.String(), err)
+		}
+		return code, decoded
+	}
+
+	codeBase, resBase := compile(map[string]any{
+		"version": "launch-spec/v1",
+		"seat":    "lead",
+		"harness": "antigravity",
+		"backend": "native",
+	})
+	if codeBase != 0 {
+		t.Fatalf("baseline launch-compile failed: code=%d res=%v", codeBase, resBase)
+	}
+	codeWith, resWith := compile(map[string]any{
+		"version": "launch-spec/v1",
+		"seat":    "lead",
+		"harness": "antigravity",
+		"backend": "native",
+		"compaction": map[string]any{
+			"policy":           "manual",
+			"action":           "native_slash",
+			"adapter_id":       "antigravity.native-slash.v1",
+			"verified_release": "1.5.21",
+		},
+	})
+	if codeWith != 0 {
+		t.Fatalf("launch-compile with host-only compaction failed: code=%d res=%v", codeWith, resWith)
+	}
+	baseBytes, _ := json.Marshal(resBase)
+	withBytes, _ := json.Marshal(resWith)
+	if !bytes.Equal(baseBytes, withBytes) {
+		t.Fatalf("LaunchCompileResult drifted with host-only compaction:\nbase=%s\nwith=%s", baseBytes, withBytes)
+	}
+	if _, leaked := resWith["compaction"]; leaked {
+		t.Fatalf("frozen LaunchCompileResult leaked compaction field")
+	}
+
+	// Malformed compaction & strict enclosing LaunchSpec/request key checks in direct launch-compile MUST fail closed.
+	rawRun := func(body string) int {
+		var out, errBuf bytes.Buffer
+		return run([]string{"launch-compile"}, strings.NewReader(body), &out, &errBuf)
+	}
+	envJSON, _ := json.Marshal(envList)
+	homeJSON, _ := json.Marshal(filepath.Join(dir, "managed"))
+	curHomeJSON, _ := json.Marshal(curHome)
+	wrap := func(specRaw string) string {
+		return fmt.Sprintf(`{"spec":%s,"home":%s,"env":%s,"curator_home":%s}`, specRaw, homeJSON, envJSON, curHomeJSON)
+	}
+	// Positive: 5,000-byte whitespace-padded compaction + valid typed runtime/effective_permissions compile cleanly.
+	ws := strings.Repeat(" ", 5000)
+	if code := rawRun(fmt.Sprintf(`{"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native","compaction":{%s"policy":"manual"%s}},"runtime":{"version":"seat-runtime/v1","seat":"lead","last_conversation_id":"conv-1"},"effective_permissions":{"mode":"native","locked":false},"home":%s,"env":%s,"curator_home":%s}`, ws, ws, homeJSON, envJSON, curHomeJSON)); code != 0 {
+		t.Fatalf("whitespace-padded compaction + typed runtime/effective_permissions in direct launch-compile failed: code=%d", code)
+	}
+	// Negative: duplicate keys, mis-cased/null nested typed fields, positional array spec, slash release, and headless delivery on session_rotate.
+	for name, rawBody := range map[string]string{
+		"command_injection":      wrap(`{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native","compaction":{"command":"/compact"}}`),
+		"duplicate_compaction":   wrap(`{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native","compaction":{"policy":"manual"},"compaction":{"policy":"after_goal"}}`),
+		"miscased_compaction":    wrap(`{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native","Compaction":{"policy":"manual"}}`),
+		"miscased_seat":          wrap(`{"version":"launch-spec/v1","Seat":"lead","harness":"antigravity","backend":"native"}`),
+		"miscased_top_spec":      fmt.Sprintf(`{"Spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native"},"home":%s,"env":%s,"curator_home":%s}`, homeJSON, envJSON, curHomeJSON),
+		"duplicate_top_spec":     fmt.Sprintf(`{"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity"},"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity"},"home":%s,"env":%s,"curator_home":%s}`, homeJSON, envJSON, curHomeJSON),
+		"runtime_miscased_seat":  fmt.Sprintf(`{"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native"},"runtime":{"version":"seat-runtime/v1","Seat":"lead"},"home":%s,"env":%s,"curator_home":%s}`, homeJSON, envJSON, curHomeJSON),
+		"runtime_null_seat":      fmt.Sprintf(`{"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native"},"runtime":{"version":"seat-runtime/v1","seat":null},"home":%s,"env":%s,"curator_home":%s}`, homeJSON, envJSON, curHomeJSON),
+		"eff_perms_miscased":     fmt.Sprintf(`{"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native"},"effective_permissions":{"Mode":"native","locked":false},"home":%s,"env":%s,"curator_home":%s}`, homeJSON, envJSON, curHomeJSON),
+		"eff_perms_null_mode":    fmt.Sprintf(`{"spec":{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native"},"effective_permissions":{"mode":null,"locked":false},"home":%s,"env":%s,"curator_home":%s}`, homeJSON, envJSON, curHomeJSON),
+		"spec_positional_array":  wrap(`["launch-spec/v1","lead",null,"antigravity",null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"policy":"manual"}]`),
+		"slash_verified_release": wrap(`{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","backend":"native","compaction":{"action":"native_slash","adapter_id":"antigravity.v1","verified_release":"/compact"}}`),
+		"headless_wait_only_rot": wrap(`{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","mode":"headless","interactive_delivery":"wait_only","compaction":{"action":"session_rotate","adapter_id":"managed.v1","verified_release":"1.5.21"}}`),
+		"headless_empty_deliv":   wrap(`{"version":"launch-spec/v1","seat":"lead","harness":"antigravity","mode":"headless","interactive_delivery":"","compaction":{"action":"session_rotate","adapter_id":"managed.v1","verified_release":"1.5.21"}}`),
+	} {
+		if code := rawRun(rawBody); code == 0 {
+			t.Errorf("direct launch-compile case %s expected nonzero fail-closed exit, got 0", name)
+		}
+	}
+}

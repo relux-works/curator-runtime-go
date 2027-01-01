@@ -96,6 +96,28 @@ const (
 	ProbeUnavailable = "unavailable"
 )
 
+// Reserved harness capability tokens admitted by the existing capabilities
+// string grammar (`^[a-z][a-z0-9_.-]{0,63}$`, ADR-010).
+// Advertising a capability token alone grants ZERO execution authority; trusted
+// runtime qualification independently maps (harness, verified_release, mode,
+// backend, approved_adapter_id) to a closed compaction action.
+const (
+	CapabilityContextCompactionNativeSlashV1 = "context_compaction.native_slash.v1"
+)
+
+// HasCapability reports whether caps contains exact capability token.
+func HasCapability(caps []string, token string) bool {
+	if token == "" {
+		return false
+	}
+	for _, c := range caps {
+		if c == token {
+			return true
+		}
+	}
+	return false
+}
+
 // PluginError is a structured protocol refusal returned by plugin handlers or runners.
 type PluginError struct {
 	Code    string `json:"code"`

@@ -14,10 +14,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 	claudedriver "github.com/relux-works/curator-runtime-go/pkg/agentic/systems/claude/sessiondriver"
@@ -126,6 +128,12 @@ func readInputJSON(inputFlag string, stdin io.Reader, dst any) error {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return errors.New("empty_input")
 	}
+	if !utf8.Valid(raw) {
+		return errors.New("invalid_utf8")
+	}
+	if err := validateStrictRequestJSON(raw, dst); err != nil {
+		return err
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
@@ -136,6 +144,186 @@ func readInputJSON(inputFlag string, stdin io.Reader, dst any) error {
 		return errors.New("trailing_json_tokens")
 	}
 	return nil
+}
+
+var (
+	rawJSONType    = reflect.TypeOf(json.RawMessage(nil))
+	compactionType = reflect.TypeOf(launchspec.CompactionSpec{})
+)
+
+func validateStrictRequestJSON(raw []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	tree, err := parseUniqueReqToken(dec, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("trailing_json_tokens")
+	}
+	if _, ok := tree.(map[string]any); !ok {
+		return errors.New("root_must_be_object")
+	}
+	rv := reflect.ValueOf(dst)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() || rv.Elem().Kind() != reflect.Struct {
+		return nil
+	}
+	return checkExactRequestType(tree, rv.Elem().Type(), true)
+}
+
+func checkExactRequestType(val any, t reflect.Type, nonNull bool) error {
+	if val == nil {
+		if nonNull {
+			return errors.New("required field must not be null")
+		}
+		if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map || t.Kind() == reflect.Interface {
+			return nil
+		}
+		if t.Kind() == reflect.Struct {
+			return fmt.Errorf("expected JSON object for %s, got null", t.Name())
+		}
+		return nil
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == rawJSONType || t.Kind() == reflect.Interface {
+		return nil
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		obj, ok := val.(map[string]any)
+		if !ok {
+			return fmt.Errorf("expected JSON object for %s", t.Name())
+		}
+		if t == compactionType {
+			return nil
+		}
+		type fieldSpec struct {
+			typ     reflect.Type
+			nonNull bool
+		}
+		fields := make(map[string]fieldSpec, t.NumField())
+		var collect func(reflect.Type)
+		collect = func(st reflect.Type) {
+			for i := 0; i < st.NumField(); i++ {
+				f := st.Field(i)
+				if !f.IsExported() {
+					continue
+				}
+				tag := f.Tag.Get("json")
+				if tag == "-" {
+					continue
+				}
+				name, opts, _ := strings.Cut(tag, ",")
+				if f.Anonymous && name == "" {
+					ft := f.Type
+					if ft.Kind() == reflect.Pointer {
+						ft = ft.Elem()
+					}
+					if ft.Kind() == reflect.Struct {
+						collect(ft)
+						continue
+					}
+				}
+				if name == "" {
+					name = f.Name
+				}
+				omit := strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero")
+				k := f.Type.Kind()
+				reqNonNull := !omit && k != reflect.Pointer && k != reflect.Slice && k != reflect.Map && k != reflect.Interface
+				fields[name] = fieldSpec{typ: f.Type, nonNull: reqNonNull}
+			}
+		}
+		collect(t)
+		for k, child := range obj {
+			fs, ok := fields[k]
+			if !ok {
+				return fmt.Errorf("unknown or mis-cased field %q", k)
+			}
+			if err := checkExactRequestType(child, fs.typ, fs.nonNull); err != nil {
+				return fmt.Errorf("field %q: %w", k, err)
+			}
+		}
+	case reflect.Slice:
+		arr, ok := val.([]any)
+		if !ok {
+			return errors.New("expected JSON array")
+		}
+		for _, elem := range arr {
+			if err := checkExactRequestType(elem, t.Elem(), false); err != nil {
+				return err
+			}
+		}
+	case reflect.Map:
+		obj, ok := val.(map[string]any)
+		if !ok {
+			return errors.New("expected JSON map object")
+		}
+		for _, child := range obj {
+			if err := checkExactRequestType(child, t.Elem(), false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func parseUniqueReqToken(dec *json.Decoder, depth int) (any, error) {
+	if depth > 64 {
+		return nil, errors.New("json_depth_exceeded")
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return tok, nil
+	}
+	switch delim {
+	case '{':
+		obj := map[string]any{}
+		for dec.More() {
+			kt, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, ok := kt.(string)
+			if !ok {
+				return nil, errors.New("expected_string_key")
+			}
+			if _, dup := obj[key]; dup {
+				return nil, fmt.Errorf("duplicate_json_key:%s", key)
+			}
+			val, err := parseUniqueReqToken(dec, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			obj[key] = val
+		}
+		end, err := dec.Token()
+		if err != nil || end != json.Delim('}') {
+			return nil, errors.New("malformed_json_object")
+		}
+		return obj, nil
+	case '[':
+		arr := []any{}
+		for dec.More() {
+			elem, err := parseUniqueReqToken(dec, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			arr = append(arr, elem)
+		}
+		end, err := dec.Token()
+		if err != nil || end != json.Delim(']') {
+			return nil, errors.New("malformed_json_array")
+		}
+		return arr, nil
+	default:
+		return nil, errors.New("unexpected_json_delimiter")
+	}
 }
 
 type probeDTO struct {

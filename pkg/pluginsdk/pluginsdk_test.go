@@ -414,3 +414,65 @@ func TestValidateVendorUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestReservedCompactionCapabilityTokenAndFrozenEnvelopes(t *testing.T) {
+	tok := pluginsdk.CapabilityContextCompactionNativeSlashV1
+	if tok != "context_compaction.native_slash.v1" {
+		t.Fatalf("unexpected reserved token %q", tok)
+	}
+	if !pluginsdk.HasCapability([]string{"interactive", tok}, tok) {
+		t.Fatalf("HasCapability missed reserved token")
+	}
+	if pluginsdk.HasCapability([]string{"interactive"}, tok) || pluginsdk.HasCapability([]string{tok}, "") {
+		t.Fatalf("HasCapability false positive")
+	}
+
+	// Reserved capability token validates cleanly under the existing frozen harness manifest grammar.
+	manifestJSON := []byte(`{
+		"id":"example-cli",
+		"display_name":"Example CLI",
+		"version":"1.0.0",
+		"supported_wire_protocols":["openai_responses"],
+		"supported_modes":["interactive"],
+		"effort_transport":"flag",
+		"capabilities":["interactive","context_compaction.native_slash.v1"]
+	}`)
+	var m pluginsdk.HarnessManifestResult
+	if err := pluginsdk.DecodeStrictJSON(manifestJSON, pluginsdk.MaxResponseBytes, &m); err != nil {
+		t.Fatalf("DecodeStrictJSON(manifest with reserved token): %v", err)
+	}
+	if err := pluginsdk.ValidateHarnessManifest(&m, "example-cli"); err != nil {
+		t.Fatalf("ValidateHarnessManifest(reserved token): %v", err)
+	}
+	if !pluginsdk.HasCapability(m.Capabilities, tok) {
+		t.Fatalf("decoded manifest lost reserved capability token")
+	}
+
+	// Frozen v1 envelopes MUST keep rejecting any extra compaction fields on ManifestResult and PlanLaunchResult.
+	badManifest := []byte(`{
+		"id":"example-cli",
+		"display_name":"Example CLI",
+		"version":"1.0.0",
+		"supported_wire_protocols":["openai_responses"],
+		"supported_modes":["interactive"],
+		"effort_transport":"flag",
+		"capabilities":["interactive","context_compaction.native_slash.v1"],
+		"compaction":{"command":"/compact"}
+	}`)
+	var mBad pluginsdk.HarnessManifestResult
+	if err := pluginsdk.DecodeStrictJSON(badManifest, pluginsdk.MaxResponseBytes, &mBad); err == nil {
+		t.Fatalf("ManifestResult accepted unknown compaction field (frozen schema violation)")
+	}
+	badPlan := []byte(`{
+		"harness":"example-cli",
+		"binary":"/usr/bin/true",
+		"argv":["--model","m1"],
+		"model":"m1",
+		"permission_mode":"native",
+		"compaction":{"action":"native_slash"}
+	}`)
+	var pBad pluginsdk.PlanLaunchResult
+	if err := pluginsdk.DecodeStrictJSON(badPlan, pluginsdk.MaxResponseBytes, &pBad); err == nil {
+		t.Fatalf("PlanLaunchResult accepted unknown compaction field (frozen schema violation)")
+	}
+}

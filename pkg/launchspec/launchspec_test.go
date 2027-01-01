@@ -1,7 +1,9 @@
 package launchspec_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -353,5 +355,171 @@ func TestResolveResumeContinueAlias(t *testing.T) {
 	}
 	if len(codexRes.Argv) < 2 || !slices.Equal(codexRes.Argv[len(codexRes.Argv)-2:], []string{"resume", "--last"}) {
 		t.Fatalf("codex resume=CONTINUE compiled wrong argv: %v", codexRes.Argv)
+	}
+}
+
+func TestLaunchSpecCompactionMixedVersionAndRefusals(t *testing.T) {
+	env := writeStubs(t)
+
+	// 1. Old launch.json without compaction omits compaction on round-trip (both IsZero and marshaled JSON).
+	oldRaw := []byte(`{"version":"launch-spec/v1","seat":"lead","environment":"lead","harness":"antigravity","backend":"native"}`)
+	oldSpec, err := launchspec.DecodeSpec(oldRaw)
+	if err != nil {
+		t.Fatalf("DecodeSpec(old): %v", err)
+	}
+	if !oldSpec.Compaction.IsZero() {
+		t.Fatalf("expected zero Compaction on legacy spec, got %+v", oldSpec.Compaction)
+	}
+	oldMarshaled, err := json.Marshal(oldSpec)
+	if err != nil {
+		t.Fatalf("json.Marshal(oldSpec): %v", err)
+	}
+	if strings.Contains(string(oldMarshaled), "compaction") {
+		t.Fatalf("legacy LaunchSpec marshal unexpectedly emitted compaction: %s", oldMarshaled)
+	}
+
+	// 2. New launch.json with host-only compaction parses cleanly and compiles byte-identically to old spec.
+	newRaw := []byte(`{"version":"launch-spec/v1","seat":"lead","environment":"lead","harness":"antigravity","backend":"native","compaction":{"policy":"manual","action":"native_slash","adapter_id":"antigravity.native-slash.v1","verified_release":"1.5.21"}}`)
+	newSpec, err := launchspec.DecodeSpec(newRaw)
+	if err != nil {
+		t.Fatalf("DecodeSpec(new native_slash): %v", err)
+	}
+	if newSpec.Compaction.Policy != launchspec.CompactionPolicyManual || newSpec.Compaction.Action != "native_slash" || newSpec.Compaction.AdapterID != "antigravity.native-slash.v1" || newSpec.Compaction.VerifiedRelease != "1.5.21" {
+		t.Fatalf("unexpected Compaction decoded: %+v", newSpec.Compaction)
+	}
+	resOld, err := launchspec.Compile(context.Background(), oldSpec, nil, launchspec.CompileOptions{Home: "/managed/lead/antigravity", Env: env})
+	if err != nil {
+		t.Fatalf("Compile(old): %v", err)
+	}
+	resNew, err := launchspec.Compile(context.Background(), newSpec, nil, launchspec.CompileOptions{Home: "/managed/lead/antigravity", Env: env})
+	if err != nil {
+		t.Fatalf("Compile(new): %v", err)
+	}
+	if !slices.Equal(resOld.Argv, resNew.Argv) || !slices.Equal(resOld.Env, resNew.Env) || resOld.Binary != resNew.Binary {
+		t.Fatalf("host-only compaction altered Compile result:\nold=%+v\nnew=%+v", resOld, resNew)
+	}
+	if launchspec.FormatBanner(oldSpec, nil, "up") != launchspec.FormatBanner(newSpec, nil, "up") {
+		t.Fatalf("host-only compaction altered FormatBanner")
+	}
+
+	// 3. Policy-only, headless session_rotate, vendor prerelease+build grammar, empty object, and whitespace-padded shared 256 KiB budget.
+	wsPad := strings.Repeat(" ", 5000)
+	maxID64 := "a" + strings.Repeat("b", 63)
+	maxRel64 := "1" + strings.Repeat("0", 63)
+	for _, validJSON := range []string{
+		`{"version":"launch-spec/v1","seat":"h1","harness":"codex","mode":"headless","compaction":{"policy":"after_goal"}}`,
+		`{"version":"launch-spec/v1","seat":"h2","harness":"codex","mode":"headless","compaction":{"policy":"after_goal","action":"session_rotate","adapter_id":"managed-headless.v1","verified_release":"v0.174.0-rc.1+build.2"}}`,
+		`{"version":"launch-spec/v1","seat":"h3","harness":"codex","compaction":{"policy":"manual","action":"unsupported"}}`,
+		`{"version":"launch-spec/v1","seat":"h4","harness":"codex","compaction":{}}`,
+		`{"version":"launch-spec/v1","seat":"h5","harness":"codex","backend":"native","compaction":{` + wsPad + `"policy":"manual","action":"native_slash","adapter_id":"` + maxID64 + `","verified_release":"` + maxRel64 + `"` + wsPad + `}}`,
+	} {
+		if _, err := launchspec.DecodeSpec([]byte(validJSON)); err != nil {
+			t.Errorf("valid compaction spec rejected (%d bytes): %v", len(validJSON), err)
+		}
+	}
+	// Exact shared 256 KiB boundary: exact MaxSpecBytes accepted, MaxSpecBytes+1 rejected.
+	baseExact := `{"version":"launch-spec/v1","seat":"h6","harness":"codex","compaction":{"policy":"manual"}}`
+	exact256 := append([]byte(baseExact), bytes.Repeat([]byte(" "), launchspec.MaxSpecBytes-len(baseExact))...)
+	if _, err := launchspec.DecodeSpec(exact256); err != nil {
+		t.Fatalf("exact MaxSpecBytes (%d) LaunchSpec rejected: %v", len(exact256), err)
+	}
+	over256 := append(exact256, ' ')
+	if _, err := launchspec.DecodeSpec(over256); !errors.Is(err, launchspec.ErrInvalidSpec) {
+		t.Fatalf("MaxSpecBytes+1 (%d) LaunchSpec must fail with ErrInvalidSpec, got %v", len(over256), err)
+	}
+
+	// 4. ApplyOverrides changing backend away from native clears stale native_slash qualification while keeping policy.
+	tmuxBackend := launchspec.BackendTmux
+	updated, changed := launchspec.ApplyOverrides(newSpec, launchspec.Overrides{Backend: &tmuxBackend})
+	if !changed || updated.Compaction.Policy != launchspec.CompactionPolicyManual || updated.Compaction.Action != "" || updated.Compaction.AdapterID != "" {
+		t.Fatalf("ApplyOverrides failed to clear stale native_slash qualification: changed=%v compaction=%+v", changed, updated.Compaction)
+	}
+	if err := updated.Validate(); err != nil {
+		t.Fatalf("updated spec after clearing stale qualification must validate: %v", err)
+	}
+
+	// 5. Negative fail-closed cases.
+	badCases := []struct {
+		name string
+		raw  string
+	}{
+		{"null_compaction", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":null}`},
+		{"enclosing_positional_array", `["launch-spec/v1","lead",null,"antigravity",null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"policy":"manual"}]`},
+		{"array_compaction_empty", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":[]}`},
+		{"array_compaction_positional", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":["manual",null,null,null]}`},
+		{"object_enum_policy", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":{"manual":null}}}`},
+		{"object_enum_action", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":{"native_slash":null}}}`},
+		{"duplicate_enclosing_compaction", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":"manual"},"compaction":{"policy":"after_goal"}}`},
+		{"duplicate_enclosing_seat", `{"version":"launch-spec/v1","seat":"s","seat":"s2","harness":"codex"}`},
+		{"miscased_enclosing_compaction", `{"version":"launch-spec/v1","seat":"s","harness":"codex","Compaction":{"policy":"manual"}}`},
+		{"miscased_enclosing_seat", `{"version":"launch-spec/v1","Seat":"s","harness":"codex"}`},
+		{"miscased_attachment_slot", `{"version":"launch-spec/v1","seat":"s","harness":"codex","attachments":[{"Slot":"vcs"}]}`},
+		{"string_compaction", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":"after_goal"}`},
+		{"unknown_command_key", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"command":"/compact"}}`},
+		{"deferred_after_turns", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":"after_turns"}}`},
+		{"null_policy", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":null}}`},
+		{"empty_policy", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":""}}`},
+		{"upper_policy", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":"AFTER_GOAL"}}`},
+		{"duplicate_key", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":"manual","policy":"after_goal"}}`},
+		{"case_duplicate_key", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":"manual","Policy":"after_goal"}}`},
+		{"invalid_action", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"acp_method"}}`},
+		{"dangling_adapter_on_unsupported", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"unsupported","adapter_id":"a.v1"}}`},
+		{"dangling_release_on_policy_only", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"policy":"after_goal","verified_release":"1.0.0"}}`},
+		{"native_slash_missing_adapter", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","verified_release":"0.174.0"}}`},
+		{"native_slash_missing_release", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"a.v1"}}`},
+		{"native_slash_raw_slash_adapter", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"/compact","verified_release":"0.174.0"}}`},
+		{"native_slash_raw_slash_release", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"/compact"}}`},
+		{"native_slash_dash_release", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"-1.0.0"}}`},
+		{"native_slash_dotdot_release", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"1.0..2"}}`},
+		{"native_slash_65b_adapter", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"` + maxID64 + `x","verified_release":"0.174.0"}}`},
+		{"native_slash_65b_release", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"` + maxRel64 + `0"}}`},
+		{"native_slash_schematic_release", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"schematic"}}`},
+		{"native_slash_on_tmux", `{"version":"launch-spec/v1","seat":"s","harness":"codex","backend":"tmux","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"0.174.0"}}`},
+		{"native_slash_on_wait_only", `{"version":"launch-spec/v1","seat":"s","harness":"codex","backend":"native","interactive_delivery":"wait_only","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"0.174.0"}}`},
+		{"native_slash_on_headless", `{"version":"launch-spec/v1","seat":"s","harness":"codex","mode":"headless","compaction":{"action":"native_slash","adapter_id":"a.v1","verified_release":"0.174.0"}}`},
+		{"session_rotate_on_interactive", `{"version":"launch-spec/v1","seat":"s","harness":"codex","mode":"interactive","backend":"native","compaction":{"action":"session_rotate","adapter_id":"m.v1","verified_release":"0.174.0"}}`},
+		{"session_rotate_missing_mode", `{"version":"launch-spec/v1","seat":"s","harness":"codex","compaction":{"action":"session_rotate","adapter_id":"m.v1","verified_release":"0.174.0"}}`},
+		{"session_rotate_with_wait_only", `{"version":"launch-spec/v1","seat":"s","harness":"codex","mode":"headless","interactive_delivery":"wait_only","compaction":{"action":"session_rotate","adapter_id":"m.v1","verified_release":"0.174.0"}}`},
+		{"session_rotate_with_auto", `{"version":"launch-spec/v1","seat":"s","harness":"codex","mode":"headless","interactive_delivery":"auto","compaction":{"action":"session_rotate","adapter_id":"m.v1","verified_release":"0.174.0"}}`},
+		{"session_rotate_with_empty_delivery", `{"version":"launch-spec/v1","seat":"s","harness":"codex","mode":"headless","interactive_delivery":"","compaction":{"action":"session_rotate","adapter_id":"m.v1","verified_release":"0.174.0"}}`},
+		{"explicit_empty_delivery", `{"version":"launch-spec/v1","seat":"s","harness":"codex","interactive_delivery":""}`},
+	}
+	for _, tc := range badCases {
+		if _, err := launchspec.DecodeSpec([]byte(tc.raw)); !errors.Is(err, launchspec.ErrInvalidSpec) {
+			t.Errorf("case %s: expected ErrInvalidSpec, got %v", tc.name, err)
+		}
+	}
+
+	// 6. SaveSpec persistence boundary round-trip: checks final indented+newline size BEFORE atomic replacement and preserves prior file on overflow.
+	persistPath := filepath.Join(t.TempDir(), "launch.json")
+	if err := launchspec.SaveSpec(persistPath, oldSpec); err != nil {
+		t.Fatalf("SaveSpec(initial): %v", err)
+	}
+	prevBytes, err := os.ReadFile(persistPath)
+	if err != nil {
+		t.Fatalf("ReadFile(initial): %v", err)
+	}
+	// Compact JSON <= MaxSpecBytes (262,144) that grows > MaxSpecBytes once MarshalIndent + '\n' runs MUST fail without clobbering persistPath.
+	compactOver := oldSpec
+	compactOver.ExtraArgs = []string{strings.Repeat("x", launchspec.MaxSpecBytes-140)}
+	if compactRaw, err := json.Marshal(compactOver); err != nil || len(compactRaw) > launchspec.MaxSpecBytes {
+		t.Fatalf("expected compact JSON <= MaxSpecBytes, got len=%d err=%v", len(compactRaw), err)
+	}
+	if err := launchspec.SaveSpec(persistPath, compactOver); !errors.Is(err, launchspec.ErrInvalidSpec) {
+		t.Fatalf("SaveSpec(indented overflow) expected ErrInvalidSpec, got %v", err)
+	}
+	afterFail, err := os.ReadFile(persistPath)
+	if err != nil || !bytes.Equal(afterFail, prevBytes) {
+		t.Fatalf("SaveSpec overflow clobbered prior launch.json (err=%v)", err)
+	}
+	// Valid near-boundary spec whose indented+newline output <= MaxSpecBytes saves and reloads cleanly.
+	nearOK := oldSpec
+	nearOK.ExtraArgs = []string{strings.Repeat("y", launchspec.MaxSpecBytes-512)}
+	if err := launchspec.SaveSpec(persistPath, nearOK); err != nil {
+		t.Fatalf("SaveSpec(near boundary): %v", err)
+	}
+	reloaded, err := launchspec.LoadSpec(persistPath)
+	if err != nil || !slices.Equal(reloaded.ExtraArgs, nearOK.ExtraArgs) {
+		t.Fatalf("LoadSpec(near boundary) mismatch: err=%v", err)
 	}
 }

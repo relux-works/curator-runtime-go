@@ -17,12 +17,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/relux-works/curator-runtime-go/pkg/agentic"
 	"github.com/relux-works/curator-runtime-go/pkg/interactiverun"
+	"github.com/relux-works/curator-runtime-go/pkg/sessiondriver"
 )
 
 const (
@@ -81,7 +84,153 @@ const (
 	MaxAttachmentParams = 16
 	// MaxAttachmentParamValueBytes bounds each param string value length.
 	MaxAttachmentParamValueBytes = 512
+
+	// CompactionPolicyManual restricts compaction to explicit operator/host invocation (default).
+	CompactionPolicyManual = "manual"
+	// CompactionPolicyAfterGoal permits atomic post-goal compaction on qualified headless runners.
+	CompactionPolicyAfterGoal = "after_goal"
+
+	// MaxSpecBytes bounds a serialized LaunchSpec JSON document (shared 256 KiB budget across Go and Rust).
+	MaxSpecBytes     = 256 * 1024
+	maxSpecJSONDepth = 64
 )
+
+// CompactionSpec carries optional host-only context compaction policy and
+// runtime qualification metadata on LaunchSpec (ADR-010).
+// Runtime launch compilation validates and ignores this field without altering
+// argv, env, banners, or the frozen LaunchCompileResult envelope.
+type CompactionSpec struct {
+	present         bool
+	Policy          string `json:"policy,omitempty"`
+	Action          string `json:"action,omitempty"`
+	AdapterID       string `json:"adapter_id,omitempty"`
+	VerifiedRelease string `json:"verified_release,omitempty"`
+}
+
+// IsZero reports whether CompactionSpec was neither decoded from JSON nor populated in Go.
+func (c CompactionSpec) IsZero() bool {
+	return !c.present && c.Policy == "" && c.Action == "" && c.AdapterID == "" && c.VerifiedRelease == ""
+}
+
+// UnmarshalJSON enforces a closed, duplicate-free, non-null JSON object for
+// host-only compaction metadata. Size is governed by the shared enclosing
+// MaxSpecBytes (256 KiB) document budget plus per-field semantic bounds (<=64 B),
+// so formatting whitespace never diverges between Go and Rust readers.
+func (c *CompactionSpec) UnmarshalJSON(data []byte) error {
+	if len(data) > MaxSpecBytes {
+		return fmt.Errorf("%w: compaction metadata exceeds %d bytes", ErrInvalidSpec, MaxSpecBytes)
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("%w: invalid UTF-8 in compaction metadata", ErrInvalidSpec)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%w: invalid compaction JSON: %v", ErrInvalidSpec, err)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return fmt.Errorf("%w: compaction must be a JSON object", ErrInvalidSpec)
+	}
+	var out CompactionSpec
+	seen := make(map[string]struct{}, 4)
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("%w: invalid compaction field key: %v", ErrInvalidSpec, err)
+		}
+		key, ok := kt.(string)
+		if !ok {
+			return fmt.Errorf("%w: compaction key must be a string", ErrInvalidSpec)
+		}
+		lower := strings.ToLower(key)
+		if _, dup := seen[lower]; dup {
+			return fmt.Errorf("%w: duplicate compaction field %q", ErrInvalidSpec, key)
+		}
+		seen[lower] = struct{}{}
+		vt, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("%w: invalid compaction field %q value: %v", ErrInvalidSpec, key, err)
+		}
+		val, ok := vt.(string)
+		if !ok || val == "" || len(val) > 64 {
+			return fmt.Errorf("%w: compaction field %q must be a 1..=64 byte string", ErrInvalidSpec, key)
+		}
+		switch key {
+		case "policy":
+			out.Policy = val
+		case "action":
+			out.Action = val
+		case "adapter_id":
+			out.AdapterID = val
+		case "verified_release":
+			out.VerifiedRelease = val
+		default:
+			return fmt.Errorf("%w: unknown compaction field %q", ErrInvalidSpec, key)
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%w: unterminated compaction object: %v", ErrInvalidSpec, err)
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return fmt.Errorf("%w: expected end of compaction object", ErrInvalidSpec)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return fmt.Errorf("%w: trailing tokens after compaction object", ErrInvalidSpec)
+	}
+	out.present = true
+	*c = out
+	return nil
+}
+
+func validateCompaction(c CompactionSpec, mode, backend, interactiveDelivery string) error {
+	if c.IsZero() {
+		return nil
+	}
+	if c.Policy != "" && c.Policy != CompactionPolicyManual && c.Policy != CompactionPolicyAfterGoal {
+		return fmt.Errorf("%w: invalid compaction policy %q (want %s or %s)", ErrInvalidSpec, c.Policy, CompactionPolicyManual, CompactionPolicyAfterGoal)
+	}
+	switch c.Action {
+	case "", string(sessiondriver.CompactionUnsupported):
+		if c.AdapterID != "" || c.VerifiedRelease != "" {
+			return fmt.Errorf("%w: compaction adapter_id and verified_release require a qualified action", ErrInvalidSpec)
+		}
+	case string(sessiondriver.CompactionNativeSlash):
+		if !sessiondriver.ValidCompactionAdapterID(c.AdapterID) {
+			return fmt.Errorf("%w: invalid compaction adapter_id %q", ErrInvalidSpec, c.AdapterID)
+		}
+		if !sessiondriver.ValidCompactionRelease(c.VerifiedRelease) {
+			return fmt.Errorf("%w: invalid compaction verified_release %q", ErrInvalidSpec, c.VerifiedRelease)
+		}
+		if mode == ModeHeadless {
+			return fmt.Errorf("%w: compaction action native_slash requires interactive mode", ErrInvalidSpec)
+		}
+		if backend != "" && backend != BackendNative {
+			return fmt.Errorf("%w: compaction action native_slash requires native backend", ErrInvalidSpec)
+		}
+		if interactiveDelivery == InteractiveDeliveryWaitOnly {
+			return fmt.Errorf("%w: compaction action native_slash is forbidden under wait_only delivery", ErrInvalidSpec)
+		}
+	case string(sessiondriver.CompactionSessionRotate):
+		if !sessiondriver.ValidCompactionAdapterID(c.AdapterID) {
+			return fmt.Errorf("%w: invalid compaction adapter_id %q", ErrInvalidSpec, c.AdapterID)
+		}
+		if !sessiondriver.ValidCompactionRelease(c.VerifiedRelease) {
+			return fmt.Errorf("%w: invalid compaction verified_release %q", ErrInvalidSpec, c.VerifiedRelease)
+		}
+		if mode != ModeHeadless {
+			return fmt.Errorf("%w: compaction action session_rotate requires headless mode", ErrInvalidSpec)
+		}
+		if interactiveDelivery != "" {
+			return fmt.Errorf("%w: compaction action session_rotate forbids interactive_delivery", ErrInvalidSpec)
+		}
+	default:
+		return fmt.Errorf("%w: invalid compaction action %q", ErrInvalidSpec, c.Action)
+	}
+	return nil
+}
 
 // AttachmentSpec declares one abstract purpose slot required or desired by a seat
 // under attachment-provider/v1. Product names MUST NOT be hardcoded here.
@@ -111,6 +260,7 @@ type LaunchSpec struct {
 	ExtraArgs           []string         `json:"extra_args,omitempty"`
 	Attachments         []AttachmentSpec `json:"attachments,omitempty"`
 	InteractiveDelivery string           `json:"interactive_delivery,omitempty"`
+	Compaction          CompactionSpec   `json:"compaction,omitzero"`
 }
 
 // RuntimeSnapshot records the mutable runtime state of a seat at seats/<name>/runtime.json.
@@ -286,6 +436,9 @@ func (s LaunchSpec) ValidateCommon() error {
 	if err := validateAttachments(s.Attachments); err != nil {
 		return err
 	}
+	if err := validateCompaction(s.Compaction, n.Mode, n.Backend, s.InteractiveDelivery); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -338,18 +491,207 @@ func validateAttachments(attachments []AttachmentSpec) error {
 	return nil
 }
 
-// DecodeSpec strictly parses JSON into a validated LaunchSpec, rejecting
-// unknown fields (including any attempt to store raw shell commands).
-func DecodeSpec(raw []byte) (LaunchSpec, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
+type launchSpecAlias LaunchSpec
+
+var launchSpecAliasType = reflect.TypeOf(launchSpecAlias{})
+var compactionSpecType = reflect.TypeOf(CompactionSpec{})
+
+// UnmarshalJSON enforces the shared enclosing LaunchSpec boundary: UTF-8,
+// MaxSpecBytes (256 KiB), bounded nesting depth, unique keys at every JSON
+// object level, exact-case struct field names, and non-null object shape.
+func (s *LaunchSpec) UnmarshalJSON(data []byte) error {
+	if len(data) > MaxSpecBytes {
+		return fmt.Errorf("%w: launch spec exceeds %d bytes", ErrInvalidSpec, MaxSpecBytes)
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("%w: invalid UTF-8 in launch spec", ErrInvalidSpec)
+	}
+	tree, err := parseUniqueJSONValue(data, maxSpecJSONDepth)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSpec, err)
+	}
+	if err := checkExactStructKeys(tree, launchSpecAliasType); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSpec, err)
+	}
+	if obj, ok := tree.(map[string]any); ok {
+		if rawDelivery, hasDelivery := obj["interactive_delivery"]; hasDelivery {
+			if s, isStr := rawDelivery.(string); isStr && s == "" {
+				return fmt.Errorf("%w: interactive_delivery must not be empty when present", ErrInvalidSpec)
+			}
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var spec LaunchSpec
-	if err := dec.Decode(&spec); err != nil {
-		return LaunchSpec{}, fmt.Errorf("%w: %v", ErrInvalidSpec, err)
+	var alias launchSpecAlias
+	if err := dec.Decode(&alias); err != nil {
+		if errors.Is(err, ErrInvalidSpec) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrInvalidSpec, err)
 	}
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
-		return LaunchSpec{}, fmt.Errorf("%w: trailing JSON tokens", ErrInvalidSpec)
+		return fmt.Errorf("%w: trailing JSON tokens", ErrInvalidSpec)
+	}
+	*s = LaunchSpec(alias)
+	return nil
+}
+
+func parseUniqueJSONValue(raw []byte, maxDepth int) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	val, err := decodeUniqueToken(dec, 0, maxDepth)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("trailing JSON tokens")
+	}
+	return val, nil
+}
+
+func decodeUniqueToken(dec *json.Decoder, depth, maxDepth int) (any, error) {
+	if depth > maxDepth {
+		return nil, errors.New("JSON nesting depth exceeds limit")
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return tok, nil
+	}
+	switch delim {
+	case '{':
+		obj := map[string]any{}
+		for dec.More() {
+			kt, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, ok := kt.(string)
+			if !ok {
+				return nil, errors.New("expected string key in JSON object")
+			}
+			if _, dup := obj[key]; dup {
+				return nil, fmt.Errorf("duplicate JSON key %q", key)
+			}
+			val, err := decodeUniqueToken(dec, depth+1, maxDepth)
+			if err != nil {
+				return nil, err
+			}
+			obj[key] = val
+		}
+		end, err := dec.Token()
+		if err != nil || end != json.Delim('}') {
+			return nil, errors.New("malformed JSON object")
+		}
+		return obj, nil
+	case '[':
+		arr := []any{}
+		for dec.More() {
+			elem, err := decodeUniqueToken(dec, depth+1, maxDepth)
+			if err != nil {
+				return nil, err
+			}
+			arr = append(arr, elem)
+		}
+		end, err := dec.Token()
+		if err != nil || end != json.Delim(']') {
+			return nil, errors.New("malformed JSON array")
+		}
+		return arr, nil
+	default:
+		return nil, errors.New("unexpected JSON delimiter")
+	}
+}
+
+func checkExactStructKeys(val any, t reflect.Type) error {
+	for t.Kind() == reflect.Pointer {
+		if val == nil {
+			return nil
+		}
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		obj, ok := val.(map[string]any)
+		if !ok {
+			return fmt.Errorf("expected JSON object for %s", t.Name())
+		}
+		if t == compactionSpecType {
+			return nil
+		}
+		type fieldSpec struct {
+			typ     reflect.Type
+			nonNull bool
+		}
+		fields := make(map[string]fieldSpec, t.NumField())
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			if name == "" {
+				name = f.Name
+			}
+			omit := strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero")
+			fields[name] = fieldSpec{typ: f.Type, nonNull: !omit && f.Type.Kind() == reflect.String}
+		}
+		for k, child := range obj {
+			fs, ok := fields[k]
+			if !ok {
+				return fmt.Errorf("unknown or mis-cased JSON key %q", k)
+			}
+			if fs.nonNull && child == nil {
+				return fmt.Errorf("field %q must not be null", k)
+			}
+			if err := checkExactStructKeys(child, fs.typ); err != nil {
+				return err
+			}
+		}
+	case reflect.Slice:
+		if val == nil {
+			return nil
+		}
+		arr, ok := val.([]any)
+		if !ok {
+			return errors.New("expected JSON array")
+		}
+		for _, elem := range arr {
+			if err := checkExactStructKeys(elem, t.Elem()); err != nil {
+				return err
+			}
+		}
+	case reflect.Map:
+		if val == nil {
+			return nil
+		}
+		if _, ok := val.(map[string]any); !ok {
+			return errors.New("expected JSON map object")
+		}
+	}
+	return nil
+}
+
+// DecodeSpec strictly parses JSON into a validated LaunchSpec, rejecting
+// unknown fields, duplicate keys, mis-cased keys, and oversized payloads.
+func DecodeSpec(raw []byte) (LaunchSpec, error) {
+	if len(raw) > MaxSpecBytes {
+		return LaunchSpec{}, fmt.Errorf("%w: launch spec exceeds %d bytes", ErrInvalidSpec, MaxSpecBytes)
+	}
+	var spec LaunchSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		if errors.Is(err, ErrInvalidSpec) {
+			return LaunchSpec{}, err
+		}
+		return LaunchSpec{}, fmt.Errorf("%w: %v", ErrInvalidSpec, err)
 	}
 	if err := spec.Validate(); err != nil {
 		return LaunchSpec{}, err
@@ -378,6 +720,9 @@ func SaveSpec(path string, spec LaunchSpec) error {
 		return err
 	}
 	data = append(data, '\n')
+	if len(data) > MaxSpecBytes {
+		return fmt.Errorf("%w: serialized launch spec exceeds %d bytes", ErrInvalidSpec, MaxSpecBytes)
+	}
 	return writeFileAtomic0600(path, data)
 }
 
@@ -462,6 +807,15 @@ func ApplyOverrides(base LaunchSpec, ov Overrides) (LaunchSpec, bool) {
 		out.Tags = slices.Clone(ov.Tags)
 	}
 	out = out.Normalize()
+	if !out.Compaction.IsZero() && (out.Harness != before.Harness ||
+		(out.Compaction.Action == string(sessiondriver.CompactionNativeSlash) && out.Backend != "" && out.Backend != BackendNative)) {
+		// Clear stale runtime qualification when harness or backend changes; preserve declarative policy only.
+		if out.Compaction.Policy != "" {
+			out.Compaction = CompactionSpec{present: true, Policy: out.Compaction.Policy}
+		} else {
+			out.Compaction = CompactionSpec{}
+		}
+	}
 	changed := out.Version != before.Version ||
 		out.Seat != before.Seat ||
 		out.Environment != before.Environment ||
@@ -519,16 +873,16 @@ func Compile(ctx context.Context, spec LaunchSpec, rt *RuntimeSnapshot, opts Com
 		effort = ""
 	}
 	return interactiverun.Build(ctx, interactiverun.Request{
-		EnvID:          spec.Harness,
-		Home:           opts.Home,
-		WorkDir:        cwd,
-		Model:          spec.Model,
-		Effort:         effort,
-		PermissionMode: agentic.PermissionMode(spec.Permissions),
-		Continue:       cont,
-		ResumeID:       resumeID,
-		NativeArgs:     nativeArgs,
-		Context:        opts.Context,
+		EnvID:               spec.Harness,
+		Home:                opts.Home,
+		WorkDir:             cwd,
+		Model:               spec.Model,
+		Effort:              effort,
+		PermissionMode:      agentic.PermissionMode(spec.Permissions),
+		Continue:            cont,
+		ResumeID:            resumeID,
+		NativeArgs:          nativeArgs,
+		Context:             opts.Context,
 		Env:                 opts.Env,
 		ToolRelease:         opts.ToolRelease,
 		Registry:            opts.Registry,
